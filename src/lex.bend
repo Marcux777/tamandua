@@ -35,6 +35,7 @@ type Mode is Data:
   Plain{}   # inside an unquoted field
   Quoted{}  # inside quotes
   Closed{}  # a quote inside quotes: the closing one, or the first of a doubled pair
+  After{}   # a return after the closing quote: only the end of the field may follow
   Dead{}    # nothing more is read: an error, or the end of the header
 
 type Ev is Data:
@@ -62,6 +63,14 @@ def ev(m: Mode, k: Cls) -> Ev:
       Skip{}
     case Closed{} _:
       Junk{}
+    case After{} Sep{}:
+      Field{}
+    case After{} Nl{}:
+      Record{}
+    case After{} Cr{}:
+      Skip{}
+    case After{} _:
+      Junk{}
     case Begin{} Quo{}:
       Skip{}
     case _ Sep{}:
@@ -84,12 +93,20 @@ def next(m: Mode, k: Cls) -> Mode:
     case Closed{} Quo{}:
       Quoted{}
     case Closed{} Cr{}:
-      Closed{}
+      After{}
     case Closed{} Sep{}:
       Begin{}
     case Closed{} Nl{}:
       Begin{}
     case Closed{} _:
+      Dead{}
+    case After{} Cr{}:
+      After{}
+    case After{} Sep{}:
+      Begin{}
+    case After{} Nl{}:
+      Begin{}
+    case After{} _:
       Dead{}
     case Begin{} Quo{}:
       Quoted{}

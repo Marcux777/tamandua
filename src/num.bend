@@ -108,18 +108,37 @@ def near(up: Bool, +k: U32) -> Bool:
     case False{}:
       U32.is_le(k, 15)
 
-def scaled(+up: Bool, +m: U32, +k: U32) -> F32:
+def direct(+up: Bool, +m: U32, +k: U32) -> F32:
   pick(Bool.or(U32.is_eq(k, 0), Bool.and(U32.is_le(m, 16777216), U32.is_le(k, 10))), near(up, k), up, m, k)
 
+# m / 10^k with the zeros that end m cancelled, so that 595047070e-16 is as near as 59504707e-15
+def trim(fuel: Nat, zero: Bool, +m: U32, +k: U32) -> F32:
+  match fuel zero:
+    case 1n+p True{}:
+      +n = U32.div(m, 10)
+      trim(p, U32.is_eq(U32.mod(n, 10), 0), n, (k - 1 : U32))
+    case _ _:
+      direct(False{}, m, k)
+
+def trim.if(far: Bool, +m: U32, +k: U32) -> F32:
+  match far:
+    case True{}:
+      trim(9n, U32.is_eq(U32.mod(m, 10), 0), m, k)
+    case False{}:
+      direct(False{}, m, k)
+
 # zero first: 0e99 is 0, not the 0 * inf of the far path
+def decimal.down(+m: U32, +k: U32) -> F32:
+  trim.if(U32.is_gt(k, 15), m, k)
+
 def decimal.go(zero: Bool, up_ge: Bool, +m: U32, +up: U32, +down: U32) -> F32:
   match zero up_ge:
     case True{} _:
       0.0
     case False{} True{}:
-      scaled(True{}, m, U32.min((up - down : U32), 99))
+      direct(True{}, m, U32.min((up - down : U32), 99))
     case False{} False{}:
-      scaled(False{}, m, U32.min((down - up : U32), 99))
+      decimal.down(m, U32.min((down - up : U32), 99))
 
 def decimal(+m: U32, +up: U32, +down: U32) -> F32:
   decimal.go(U32.is_eq(m, 0), U32.is_ge(up, down), m, up, down)

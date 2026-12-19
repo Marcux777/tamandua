@@ -52,6 +52,8 @@ def main() -> IO(Unit):
     given("a big integer among decimals is a number (T3)", "x\n3000000000\n0.5\n")
     given("numbers (C6)", "a,b,c,d,e\n.5,5.,1e3,-1E-2,1e+2\n")
     given("not numbers (C6)", "a,b,c,d,e,f\n+5,1e,-,.,1.2.3,5 \n")
+    given("a leading zero is text, with decimals too (C6)", "a,b,c\n01.5,0.5,-0\n")
+    given("markers in quotes are missing too (C5)", "a,b\n\"NA\",\"\"\n")
     given("quotes (C2)", "a,b\n\"x,y\",\"say \"\"hi\"\"\"\n\"two\nlines\",\"12\"\n")
     given("a quote inside a plain field (C2)", "a,b\n5\" pipe,x\"y\"\n")
     given("line ends and blank lines (C3, C4)", "\n\r\na,b\r\n1,2\r\n\n3,4")
@@ -61,6 +63,9 @@ def main() -> IO(Unit):
     given("a long text is cut in the view", "t\nabcdefghijklmnopqrstuvwxyz\nabcdefghijklmnopqrstuvwx\n")
     given_bytes("a byte order mark (C1)", [239, 187, 191, 97, 10, 49, 10])
     given_bytes("a name in Latin-1 (C1)", [97, 231, 227, 111, 10, 49, 10])
+    given_bytes("a surrogate in a name (C1)", [237, 160, 128, 10, 49, 10])
+    given_bytes("a name past U+10FFFF (C1)", [244, 144, 128, 128, 10, 49, 10])
+    given("a return between two quotes (C2)", "a\n\"x\"\r\"y\"\n")
     given("an empty file", "")
     given("a repeated name (C1)", "a,b,a\n1,2,3\n")
     given("a short row (C4, C8)", "a,b,c\n1,2,3\n\"x\ny\",2,3\n1,2\n")
@@ -78,6 +83,8 @@ def main() -> IO(Unit):
     pick(["a", "z"])
     IO.print("# asked twice (S1)")
     pick(["a", "b", "a"])
+    IO.print("# none asked (S1)")
+    pick([])
 #|# types (T1-T4)
 #|3 rows, 7 columns
 #|i     Int  1 missing   1  -2  null
@@ -105,6 +112,15 @@ def main() -> IO(Unit):
 #|d  Str  0 missing   "."
 #|e  Str  0 missing   "1.2.3"
 #|f  Str  0 missing   "5 "
+#|# a leading zero is text, with decimals too (C6)
+#|1 rows, 3 columns
+#|a  Str  0 missing   "01.5"
+#|b  Num  0 missing   0.5
+#|c  Int  0 missing   0
+#|# markers in quotes are missing too (C5)
+#|1 rows, 2 columns
+#|a  Num  1 missing   null
+#|b  Num  1 missing   null
 #|# quotes (C2)
 #|2 rows, 2 columns
 #|a  Str  0 missing   "x,y"  "two lines"
@@ -136,6 +152,12 @@ def main() -> IO(Unit):
 #|a  Int  0 missing   1
 #|# a name in Latin-1 (C1)
 #|  build/case.csv: a column name is not UTF-8
+#|# a surrogate in a name (C1)
+#|  build/case.csv: a column name is not UTF-8
+#|# a name past U+10FFFF (C1)
+#|  build/case.csv: a column name is not UTF-8
+#|# a return between two quotes (C2)
+#|  build/case.csv: line 2: text after a closing quote
 #|# an empty file
 #|  build/case.csv: no header line
 #|# a repeated name (C1)
@@ -165,3 +187,5 @@ def main() -> IO(Unit):
 #|  select: no column "z"
 #|# asked twice (S1)
 #|  select: column "a" asked twice
+#|# none asked (S1)
+#|  select: no columns asked

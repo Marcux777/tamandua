@@ -1,16 +1,14 @@
-# The only module that touches files: it moves chunks of bytes between a path and the pure code.
+# The only module with effects: it moves chunks of bytes between a path and the pure code, and prints.
 import Base
 import ./err.bend as E
 import ./format.bend as F
 import ./parse.bend as P
+import ./show.bend as Show
 import ./table.bend as T
 
-# bytes read, and rows written, at a time
+# bytes read at a time
 def CHUNK() -> U32:
   262144
-
-def ROWS() -> U32:
-  4096
 
 # an error of the host, or of the data (code 22, EINVAL), with the path in front
 def fail(-A: Type, path: String, code: U32, why: String) -> Result<&1, &1, U32 & String, A>:
@@ -133,11 +131,12 @@ def write.put(p: F.Piece, file: File) -> IO(Writing):
         m : File & Result<&1, &1, U32 & String, Unit> <- File.write_bytes(file, bytes)
         return Writing{writer, m}
 
+# n is at least the number of pieces
 def write.go(n: Nat, w: Writing) -> IO(Writing):
   match n w:
     case 1n+p Writing{writer, Tuple{file, Done{_}}}:
       do IO<Writing>:
-        x : Writing <- write.put(F.next(ROWS(), writer), file)
+        x : Writing <- write.put(F.next(writer), file)
         write.go(p, x)
     case _ w:
       IO.pure(Writing, w)
@@ -153,16 +152,24 @@ def write.end(path: String, w: Writing) -> IO(Result<&1, &1, U32 & String, T.Tab
         File.close(file)
         return fail(T.Table, path, code, why)
 
-# the header, then the rows: a piece is written while the next is made, so one more than the pieces of rows
+def pieces(+rows: U32, +most: U32) -> Nat:
+  Nat.div(Nat.add(U32.to_nat(rows), U32.to_nat((most - 1 : U32))), U32.to_nat(most))
+
+def write.rows(w: Writing) -> IO(Writing):
+  match w:
+    case Writing{F.Writer{cols, strs, width, row, +count, +most}, put}:
+      write.go(pieces(count, most), Writing{F.Writer{cols, strs, width, row, count, most}, put})
+
+# the header, then the rows
 def write.open(path: String, t: T.Table, r: Result<&1, &1, U32 & String, File>)
   -> IO(Result<&1, &1, U32 & String, T.Table>):
-  match t r:
-    case _ Fail{Tuple{code, why}}:
+  match r:
+    case Fail{Tuple{code, why}}:
       IO.pure(Result<&1, &1, U32 & String, T.Table>, fail(T.Table, path, code, why))
-    case T.Table{+rows, cols, strs} Done{file}:
+    case Done{file}:
       do IO<Result<&1, &1, U32 & String, T.Table>>:
-        a : Writing <- write.put(F.next(ROWS(), F.open(T.Table{rows, cols, strs})), file)
-        b : Writing <- write.go(U32.to_nat(U32.div((rows + ROWS() - 1 : U32), ROWS())), a)
+        a : Writing <- write.put(F.open(t), file)
+        b : Writing <- write.rows(a)
         write.end(path, b)
 
 # gives the table back when all was written
@@ -170,3 +177,14 @@ def write(+path: String, t: T.Table) -> IO(Result<&1, &1, U32 & String, T.Table>
   do IO<Result<&1, &1, U32 & String, T.Table>>:
     r : Result<&1, &1, U32 & String, File> <- File.open(path, "w")
     write.open(path, t, r)
+
+# ---- the terminal ----
+
+def show.print(r: T.Table & String) -> IO(T.Table):
+  (t, text) = r
+  do IO<T.Table>:
+    IO.print(text)
+    return t
+
+def show(t: T.Table) -> IO(T.Table):
+  show.print(Show.show(t))

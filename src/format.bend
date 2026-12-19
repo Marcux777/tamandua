@@ -76,11 +76,14 @@ def field(bs: List<&2, U32>, acc: List<&2, U32>) -> List<&2, U32>:
 
 # ---- the header line ----
 
-# an empty name is written as "": alone in its line it would be a blank line
+# An empty name is written as "": alone in its line it would be a blank line. One that begins with the first byte of
+# the byte order mark goes in quotes too: opening the file, the mark would be taken for the file's own.
 def name(bs: List<&2, U32>, acc: List<&2, U32>) -> List<&2, U32>:
   match bs:
     case Nil{}:
       34 <> 34 <> acc
+    case Con{239, t}:
+      field.turned(acc, turn(t, Turned{[239], True{}}))
     case bs:
       field(bs, acc)
 
@@ -149,83 +152,92 @@ def rows(n: Nat, +rev: List<&2, T.Dtype>, +cols: U32, +i: U32, s: Sheet) -> Shee
 # ---- from columns to rows ----
 
 type Woven is Type:
-  Woven{cells: Array<U32>, cols: List<&1, T.Col>, names: List<&2, String>, dtypes: List<&2, T.Dtype>}
+  Woven{cells: Array<U32>, cols: List<&1, T.Col>, rev: List<&2, T.Dtype>}
 
-def weave.col(n: Nat, +i: U32, +cols: U32, +k: U32, to: Array<U32>, r: Array<U32> & U32) -> Array<U32> & Array<U32>:
+# n cells of a column, from row k, to every `width`-th cell from i
+def weave.col(n: Nat, +i: U32, +width: U32, +k: U32, to: Array<U32>, r: Array<U32> & U32) -> Array<U32> & Array<U32>:
   match n r:
     case 0n Tuple{from, _}:
       (from, to)
     case 1n+p Tuple{from, x}:
       +j = U32.inc(k)
-      weave.col(p, (i + cols : U32), cols, j, Array.set(U32, to, i, x), Array.get(U32, from, j))
+      weave.col(p, (i + width : U32), width, j, Array.set(U32, to, i, x), Array.get(U32, from, j))
 
-def weave.put(+name: String, +dtype: T.Dtype, cols: List<&1, T.Col>, names: List<&2, String>,
-  dtypes: List<&2, T.Dtype>, r: Array<U32> & Array<U32>) -> Woven:
+def weave.put(name: String, +dtype: T.Dtype, cols: List<&1, T.Col>, rev: List<&2, T.Dtype>,
+  r: Array<U32> & Array<U32>) -> Woven:
   (from, to) = r
-  Woven{to, T.Col{name, dtype, from} <> cols, name <> names, dtype <> dtypes}
+  Woven{to, T.Col{name, dtype, from} <> cols, dtype <> rev}
 
-# the columns come back reversed, and so do their names and types
-def weave(cs: List<&1, T.Col>, +c: U32, +count: U32, +rows: U32, w: Woven) -> Woven:
+# rows k .. k + n - 1 of every column; the columns come back reversed, and so do their types
+def weave(cs: List<&1, T.Col>, +c: U32, +width: U32, +k: U32, +n: U32, w: Woven) -> Woven:
   match cs w:
     case Nil{} w:
       w
-    case Con{T.Col{name, dtype, cells}, t} Woven{to, cols, names, dtypes}:
-      weave(t, U32.inc(c), count, rows, weave.put(name, dtype, cols, names, dtypes,
-        weave.col(U32.to_nat(rows), c, count, 0, to, Array.get(U32, cells, 0))))
+    case Con{T.Col{name, dtype, cells}, t} Woven{to, cols, rev}:
+      weave(t, U32.inc(c), width, k, n, weave.put(name, dtype, cols, rev,
+        weave.col(U32.to_nat(n), c, width, k, to, Array.get(U32, cells, k))))
 
 # ---- the whole file, a piece at a time ----
 
-# rows row .. count - 1 are still to write
+# rows row .. count - 1 are still to write, `most` at a time
 type Writer is Type:
-  Writer{sheet: Sheet, cols: List<&1, T.Col>, rev: List<&2, T.Dtype>, width: U32, row: U32, count: U32}
-
-def open.sheet(+rows: U32, +width: U32, strs: S.Strs, w: Woven) -> Writer:
-  match w:
-    case Woven{cells, cols, names, dtypes}:
-      Writer{Sheet{cells, strs, header(List.reverse(&2, String, names))}, List.reverse(&1, T.Col, cols), dtypes, width,
-        0, rows}
-
-def open.go(+width: U32, t: T.Table) -> Writer:
-  match t:
-    case T.Table{+rows, cols, strs}:
-      open.sheet(rows, width, strs, weave(cols, 0, width, rows,
-        Woven{Array.new(U32, A.depth((rows * width : U32)), 0), [], [], []}))
-
-def width.go(cols: List<&1, T.Col>, +n: U32, back: List<&1, T.Col>) -> List<&1, T.Col> & U32:
-  match cols:
-    case Nil{}:
-      (List.reverse(&1, T.Col, back), n)
-    case Con{c, t}:
-      width.go(t, U32.inc(n), c <> back)
-
-def open.width(rows: U32, strs: S.Strs, r: List<&1, T.Col> & U32) -> Writer:
-  (cols, n) = r
-  open.go(n, T.Table{rows, cols, strs})
-
-# a writer that holds the header line
-def open(t: T.Table) -> Writer:
-  match t:
-    case T.Table{rows, cols, strs}:
-      open.width(rows, strs, width.go(cols, 0, []))
+  Writer{cols: List<&1, T.Col>, strs: S.Strs, width: U32, row: U32, count: U32, most: U32}
 
 type Piece is Type:
   Piece{bytes: List<&2, U32>, writer: Writer}
 
-# the bytes made so far, and the writer with the next n rows made
+# the names, and the columns back, last first
+type Named is Type:
+  Named{cols: List<&1, T.Col>, names: List<&2, String>, width: U32}
+
+def named(cs: List<&1, T.Col>, n: Named) -> Named:
+  match cs n:
+    case Nil{} n:
+      n
+    case Con{T.Col{+name, dtype, cells}, t} Named{cols, names, width}:
+      named(t, Named{T.Col{name, dtype, cells} <> cols, name <> names, U32.inc(width)})
+
+# a piece has up to 4096 rows and, unless the rows are wider than that, 2^22 cells
+def piece_rows(+width: U32) -> U32:
+  U32.max(1, U32.min(4096, U32.div(4194304, U32.max(width, 1))))
+
+def open.named(rows: U32, strs: S.Strs, n: Named) -> Piece:
+  match n:
+    case Named{cols, names, +width}:
+      Piece{header(List.reverse(&2, String, names)),
+        Writer{List.reverse(&1, T.Col, cols), strs, width, 0, rows, piece_rows(width)}}
+
+# the header line
+def open(t: T.Table) -> Piece:
+  match t:
+    case T.Table{rows, cols, strs}:
+      open.named(rows, strs, named(cols, Named{[], [], 0}))
+
+def next.sheet(cols: List<&1, T.Col>, width: U32, row: U32, count: U32, most: U32, s: Sheet) -> Piece:
+  match s:
+    case Sheet{cells, strs, out}:
+      Piece{out, Writer{cols, strs, width, row, count, most}}
+
+def next.woven(+n: U32, strs: S.Strs, +width: U32, row: U32, count: U32, most: U32, w: Woven) -> Piece:
+  match w:
+    case Woven{cells, cols, rev}:
+      next.sheet(List.reverse(&1, T.Col, cols), width, (row + n : U32), count, most,
+        rows(U32.to_nat(n), rev, width, (n * width : U32), Sheet{cells, strs, []}))
+
 def next.take(+n: U32, w: Writer) -> Piece:
   match w:
-    case Writer{Sheet{cells, strs, out}, cols, +rev, +width, +row, +count}:
-      +to = (row + n : U32)
-      Piece{out, Writer{rows(U32.to_nat(n), rev, width, (to * width : U32), Sheet{cells, strs, []}), cols, rev, width,
-        to, count}}
+    case Writer{cols, strs, +width, +row, count, most}:
+      next.woven(n, strs, width, row, count, most,
+        weave(cols, 0, width, row, n, Woven{Array.new(U32, A.depth((n * width : U32)), 0), [], []}))
 
-def next(+most: U32, w: Writer) -> Piece:
+# the next rows
+def next(w: Writer) -> Piece:
   match w:
-    case Writer{sheet, cols, rev, width, +row, +count}:
-      next.take(U32.min(most, (count - row : U32)), Writer{sheet, cols, rev, width, row, count})
+    case Writer{cols, strs, width, +row, +count, +most}:
+      next.take(U32.min(most, (count - row : U32)), Writer{cols, strs, width, row, count, most})
 
 # the table, back
 def close(w: Writer) -> T.Table:
   match w:
-    case Writer{Sheet{cells, strs, out}, cols, rev, width, row, count}:
+    case Writer{cols, strs, width, row, count, most}:
       T.Table{count, cols, strs}

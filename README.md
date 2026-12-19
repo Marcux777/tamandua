@@ -56,7 +56,7 @@ Python e Polars só aparecem nos testes e nas medições. A biblioteca não depe
 
 | Módulo | Cuida de |
 |---|---|
-| `file.bend` | abrir, ler em blocos, gravar, fechar |
+| `file.bend` | abrir, ler em blocos, gravar, imprimir |
 | `parse.bend` | a leitura inteira: cabeçalho, linhas, fim do arquivo, segunda leitura |
 | `lex.bend` | a gramática do CSV: de bytes a campos |
 | `field.bend` | o que um campo diz: faltante, número ou texto |
@@ -81,8 +81,8 @@ Leitura de 200 mil linhas e 11 colunas (16 MB), melhor de 15, num Ryzen 7 7700 o
 |---|---|---|---|
 | tamandua | 0,136 s | 0,135 s | 35 MB |
 | bend-frame | 0,205 s | 0,252 s | 56 MB |
-| Polars, 1 thread | 0,048 s | | |
-| Polars, todas as threads | 0,031 s | | |
+| Polars, 1 thread | 0,036 a 0,048 s | | |
+| Polars, todas as threads | 0,026 a 0,031 s | | |
 
 A leitura usa uma thread. Gravar o mesmo arquivo leva cerca de 1 s: quase tudo está na conversão de `F32` em texto da
 biblioteca base do Bend.

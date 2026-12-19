@@ -84,6 +84,8 @@ def number(rng):
         s = s if re.fullmatch(r"-?\d+\.\d*", s) else "0.5"
     elif c < .6:
         s = f"{rng.randint(1, 999999999)}e{rng.randint(-15, 6)}"
+    elif c < .63:
+        s = f"{rng.randint(1, 99999999)}{'0' * rng.randint(0, 2)}e-{rng.randint(14, 17)}"
     elif c < .65:
         s = f"{rng.random():.9e}"
     elif c < .7:
@@ -101,12 +103,12 @@ ALPHA = ["a", "b", "c", "ç", "ã", "€", "🐻", " ", ",", '"', "\n", "\r\n", 
 def text(rng):
     c = rng.random()
     if c < .1:
-        return rng.choice(["007", "1.2.3", "1e", "-", ".", "+5", "1 ", " 1", "12a", "na", "Nan", "NONE", "00", "-01", "1-2", "--1", "1e5.0", "NA ", "NAN", "nul", "nulls", "inf"])
+        return rng.choice(["007", "1.2.3", "1e", "-", ".", "+5", "1 ", " 1", "12a", "na", "Nan", "NONE", "00", "-01", "1-2", "--1", "1e5.0", "NA ", "NAN", "nul", "nulls", "inf", "01.5", "00e1"])
     return "".join(rng.choice(ALPHA) for _ in range(rng.randint(1, 9)))
 
 
 def column(rng, n):
-    c = rng.randrange(7)
+    c = rng.randrange(8)
     miss = rng.choice([0, 0, .1, .9])
     pool = [text(rng) for _ in range(rng.randint(1, 30))]
     late = rng.randrange(n + 1)
@@ -119,12 +121,13 @@ def column(rng, n):
         if c == 3: return rng.choice(pool)
         if c == 4: return rng.choice(sorted(MISSING))
         if c == 5: return str(rng.randint(0, 99)) if i < late else rng.choice([number(rng), rng.choice(pool)])
-        return str(rng.randint(0, 99)) if i < late else str(rng.randint(0, 2**33))
+        if c == 6: return str(rng.randint(0, 99)) if i < late else str(rng.randint(0, 2**33))
+        return str(rng.randint(-(2**31) + 1, 2**31 - 1)) if i < late else number(rng)
     return [one(i) for i in range(n)]
 
 
 def quote(rng, f, alone):
-    if any(ch in f for ch in ',"\r\n') or rng.random() < .05 or (alone and f == "" and rng.random() < .5):
+    if any(ch in f for ch in ',"\r\n\ufeff') or rng.random() < .05 or (alone and f == "" and rng.random() < .5):
         return '"' + f.replace('"', '""') + '"'
     return f
 
@@ -134,7 +137,7 @@ def make(rng, big):
     n = rng.randint(2000, 200000) // cols if big else rng.choice([0, 1, 2, 5, 40])
     names = []
     while len(names) < cols:
-        s = rng.choice(["", "id", "x y", "a,b", 'q"q', "ção", text(rng)]) + rng.choice(["", str(len(names))])
+        s = rng.choice(["", "id", "\ufeff", "x y", "a,b", 'q"q', "ção", text(rng)]) + rng.choice(["", str(len(names))])
         if s not in names and "\r" not in s:
             names.append(s)
     if cols == 1 and names[0] == "":
@@ -161,7 +164,7 @@ def fail(seed, why, src):
     sys.exit(f"seed {seed}: {why}\nfile kept at {src}")
 
 
-def check_written(seed, path, src, names, data, kinds, worst):
+def check_written(seed, path, src, names, data, kinds, worst, slack=1):
     raw = open(path, encoding="utf-8", newline="").read()
     rows = list(csv.reader(io.StringIO(raw, newline=""), strict=True))
     rows = [r if r else [""] for r in rows]
@@ -183,7 +186,7 @@ def check_written(seed, path, src, names, data, kinds, worst):
                 want = nearest(Fraction(f)) if abs(Fraction(f)) < 10**70 else math.copysign(math.inf, float(f))
                 have = nearest(Fraction(got)) if got else math.nan
                 d = ulps(want, have) if got else 1 << 30
-                ok = d == 0 if exact(f) else d <= 8
+                ok = d == 0 if exact(f) else d <= 4 * slack
                 worst[0] = max(worst[0], d)
             if not ok:
                 fail(seed, f"column {c} ({kinds[c]}) row {r}: {f!r} became {got!r}", src)
@@ -209,10 +212,16 @@ def main():
             fail(seed, f"types and missing {got} instead of {want}", src)
         first = check_written(seed, dst, src, names, data, kinds, worst)
         code, out2, err = run(dst, dst2)
-        if code or out2 != out or open(dst2, encoding="utf-8", newline="").read() != first:
-            far = any(k == "Num" and any(f not in MISSING and not exact(f) for f in c) for k, c in zip(kinds, data))
-            if code or not far:
-                fail(seed, f"reading what was written gives another table\n{err}", src)
+        if code:
+            fail(seed, f"what was written is refused: {err}", src)
+        # the numbers outside C7's exact range are the only ones that may move
+        far = {c for c, (k, col) in enumerate(zip(kinds, data)) if k == "Num" and any(f not in MISSING and not exact(f) for f in col)}
+        again = check_written(seed, dst2, src, names, data, kinds, [0], slack=2)
+        a, b = (list(csv.reader(io.StringIO(t, newline=""))) for t in (first, again))
+        if [[f for c, f in enumerate(r) if c not in far] for r in a] != [[f for c, f in enumerate(r) if c not in far] for r in b]:
+            fail(seed, "reading what was written gives another table", src)
+        if re.findall(r"  (Int|Num|Str)  (\d+) missing ", out2) != want:
+            fail(seed, "reading what was written gives other types", src)
         cells += len(data) * len(data[0])
         for k in kinds:
             seen[k] += 1

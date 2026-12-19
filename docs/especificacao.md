@@ -7,7 +7,7 @@ comportamento, muda aqui primeiro. Os testes citam as regras pelo código (T1, C
 
 O 0.1 lê um CSV, mostra o que leu, escolhe colunas e grava um CSV. Filtro, faltantes, codificação,
 agrupamento e junção vêm depois. Ficam de fora por decisão: SQL, planos lazy, otimizador de consultas,
-datas e processamento maior que a memória.
+datas e processamento maior que a memória. O 0.1 também não dá acesso às células: só se mostra, escolhe e grava.
 
 ## Tipos de coluna
 
@@ -28,15 +28,16 @@ datas e processamento maior que a memória.
 
 - **C1.** A primeira linha não vazia traz os nomes. Nome repetido, ou que não é UTF-8, é erro. Um BOM UTF-8 no início é
   ignorado. Os textos das linhas são guardados byte a byte, sem conversão.
-- **C2.** Campo entre aspas pode conter separador, quebra de linha e aspas dobradas (`""`). Depois da aspa de fecho só
+- **C2.** O separador é a vírgula. Campo entre aspas pode conter separador, quebra de linha e aspas dobradas (`""`). Depois da aspa de fecho só
   pode vir separador ou fim de linha; outra coisa é erro. Aspa no meio de um campo sem aspas é um caractere comum.
 - **C3.** `\n` e `\r\n` terminam a linha. Fora de aspas, `\r` é ignorado. A última linha pode não ter `\n`.
 - **C4.** Linha com mais ou menos campos que o cabeçalho é erro. Linha em branco é pulada, salvo em arquivo de uma
   coluna, onde é um valor faltante.
-- **C5.** Faltante: campo vazio, `NA`, `N/A`, `NaN`, `nan`, `null`, `NULL`, `None`.
-- **C6.** Número: `-?dígitos[.dígitos][e[+-]dígitos]`, também `5.` e `.5`. Espaço em volta faz dele texto.
+- **C5.** Faltante: campo vazio, `NA`, `N/A`, `NaN`, `nan`, `null`, `NULL`, `None`, com ou sem aspas.
+- **C6.** Número: `-?dígitos[.dígitos][e[+-]dígitos]`, também `5.` e `.5`. Espaço em volta ou zero à
+  esquerda sobrando (`007`, `01.5`) faz dele texto.
 - **C7.** Número com até 9 algarismos significativos: é o `F32` mais próximo do decimal quando, escrito como inteiro
-  vezes 10^k, k fica entre -15 e 6. Fora dessa faixa o erro é de alguns ulps. Algarismos além do nono podem ser
+  vezes 10^k, k fica entre -15 e 6. Fora dessa faixa (`1e-20`, `1e25`) o erro é de até 3 ulps nos testes. Algarismos além do nono podem ser
   descartados, com erro de no máximo 1 ulp. Acima de 3,4e38, infinito.
 - **C8.** A leitura para no primeiro erro, com arquivo, linha e motivo. Nenhuma linha é descartada em silêncio.
 - **C9.** Limites: arquivo menor que 4 GiB e menos de 2^31 linhas, bytes de texto distinto e bytes numa linha. Passou
@@ -44,7 +45,8 @@ datas e processamento maior que a memória.
 
 ## Colunas
 
-- **S1.** `select` devolve as colunas pedidas, na ordem pedida. Nome que não existe, ou pedido duas vezes, é erro.
+- **S1.** `select` devolve as colunas pedidas, na ordem pedida. Nome que não existe, nome pedido duas vezes
+  ou lista vazia é erro.
 - **S2.** `show` imprime uma linha por coluna: nome, tipo, quantos faltantes e os 5 primeiros valores. Texto com mais de
   24 caracteres é cortado, e caractere de controle sai como espaço.
 
@@ -52,7 +54,10 @@ datas e processamento maior que a memória.
 
 - **G1.** Faltante vira campo vazio. Texto com separador, aspas, `\r` ou `\n` sai entre aspas.
 - **G2.** Ler o que foi gravado devolve a mesma tabela, nos tipos e nos valores. `Num` sai sempre com ponto ou expoente
-  (`892.0`), e infinito sai como `1e39`. Única exceção: os `F32` fora da faixa de C7 podem mudar alguns ulps.
+  (`892.0`), e infinito sai como `1e39`. Única exceção: os `F32` fora da
+  faixa de C7 podem mudar até 3 ulps.
+- **G3.** Gravar substitui o arquivo. Se a gravação falha no meio, o conteúdo anterior se perdeu e o novo está
+  incompleto; o erro avisa.
 
 ## Como é verificado
 

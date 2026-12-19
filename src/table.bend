@@ -114,6 +114,8 @@ def select.go(names: List<&2, String>, p: Picked) -> Picked:
 
 def select.end(rows: U32, strs: S.Strs, p: Picked) -> Result<&1, &1, U32 & String, Table>:
   match p:
+    case Picked{_, Nil{}}:
+      Fail{(22, "select: no columns asked")}
     case Picked{_, taken}:
       Done{Table{rows, List.reverse(&1, Col, taken), strs}}
     case Missed{why}:
