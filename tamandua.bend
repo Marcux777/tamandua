@@ -13,6 +13,7 @@ import Base
 import ./src/category.bend as Category
 import ./src/file.bend as File_
 import ./src/fill.bend as Fill
+import ./src/matrix.bend as Matrix
 import ./src/style.bend as Style
 import ./src/table.bend as Tab
 import ./src/where.bend as Where
@@ -166,3 +167,24 @@ def one_hot(name: String, texts: List<&2, String>, t: Table()) -> Res(Table()):
 # an Int column as text, for numbers that are categories; also a column without any value, which is read as Num
 def as_text(+name: String, t: Table()) -> Res(Table()):
   Category.as_text(name, t)
+
+# ---- arrays ----
+
+# a copy of a column of numbers; a missing value is NaN
+def floats(name: String, t: Table()) -> Res(With(Array<F32>)):
+  Matrix.floats(name, t)
+
+# a copy of an Int column, in two's complement; a missing value is 0x80000000
+def ints(+name: String, t: Table()) -> Res(With(Array<U32>)):
+  Matrix.ints(name, t)
+
+# the named columns as one array, row after row: row i, column j is at i * (number of names) + j
+def matrix(+names: List<&2, String>, t: Table()) -> Res(With(Array<F32>)):
+  Matrix.matrix(names, t)
+
+# the first n cells as a column, n being the number of rows: a new one at the end, or in the place of the old one
+def put_floats(name: String, n: U32, values: Array<F32>, t: Table()) -> Res(Table()):
+  Matrix.put_floats(name, n, values, t)
+
+def put_ints(name: String, n: U32, values: Array<U32>, t: Table()) -> Res(Table()):
+  Matrix.put_ints(name, n, values, t)

@@ -99,6 +99,16 @@ datas e processamento maior que a memória. O 0.1 também não dá acesso às c�
   `one_hot` pedem uma coluna `Str`; `as_text` transforma em `Str` uma coluna `Int`, ou uma sem nenhum valor, que T2
   fez `Num`. Texto que não é UTF-8 é erro em `categories` e `most`.
 
+## Vetores
+
+- **A1.** `floats` copia uma coluna de número para um `Array<F32>`: a linha `i` na posição `i`, faltante como NaN.
+  `ints` copia uma coluna `Int` para um `Array<U32>` em complemento de dois, faltante como `0x80000000`.
+- **A2.** `matrix` copia as colunas pedidas para um `Array<F32>`, linha após linha: a linha `i`, coluna `j` da lista, na
+  posição `i * n + j`. Coluna de texto é erro, e também passar de 2^31 números.
+- **A3.** `put_floats` e `put_ints` fazem o caminho inverso: trocam a coluna de mesmo nome ou criam uma no fim. O número
+  de valores informado tem de ser o de linhas. NaN e `0x80000000` são faltantes.
+- **A4.** Os vetores têm capacidade em potência de dois; as posições além das usadas não significam nada.
+
 ## Gravação de CSV
 
 - **G1.** Faltante vira campo vazio. Texto com separador, aspas, `\r` ou `\n` sai entre aspas.
