@@ -77,6 +77,16 @@ datas e processamento maior que a memória. O 0.1 também não dá acesso às c�
   coluna `Num` o valor escrito vira o `F32` mais próximo antes de comparar, como os da coluna.
 - **F5.** `one_of` com lista vazia é falso para todo valor presente.
 
+## Faltantes
+
+- **M1.** `fill` troca os faltantes de uma coluna por um valor. Numa coluna `Int`, um valor com decimais torna a coluna
+  `Num` (como em T2), e os inteiros acima de 2^24 arredondam como em T4. Texto numa coluna de número é erro.
+- **M2.** `mean` e `median` ignoram os faltantes e devolvem um valor escrito. Coluna de texto, ou sem nenhum valor, é
+  erro. A mediana de uma quantidade par é a média dos dois centrais. A média é acumulada em `F32` com compensação de
+  erro, e os inteiros entram na soma sem arredondar. Uma soma que não cabe em `F32` não estraga a média. Um infinito
+  na coluna dá resultado infinito; infinitos dos dois sinais são erro.
+- **M3.** O valor sai separado do preenchimento para que a estatística do treino seja usada também no teste.
+
 ## Gravação de CSV
 
 - **G1.** Faltante vira campo vazio. Texto com separador, aspas, `\r` ou `\n` sai entre aspas.

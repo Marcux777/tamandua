@@ -7,9 +7,11 @@
 # A table has one owner: a function that takes one gives it back, alone or with what was asked of it, With(A). What can
 # go wrong comes as a Res, Base's Result, which IO.pass and IO.try open, ending the program with the message.
 #
-# A value given to a function is written as it would be in a CSV: "18", "-2.5", "S".
+# A value given to a function is written as it would be in a CSV: "18", "-2.5", "S". What `median` gives for one table
+# goes as it is to `fill` for another.
 import Base
 import ./src/file.bend as File_
+import ./src/fill.bend as Fill
 import ./src/style.bend as Style
 import ./src/table.bend as Tab
 import ./src/where.bend as Where
@@ -23,6 +25,15 @@ def Res(-A: Type) -> Type:
 # the table, and what was asked of it
 def With(-A: Type) -> Type:
   Table() & A
+
+def opened(-A: Type, -B: Type, f: Table() -> A -> IO(B), r: With(A)) -> IO(B):
+  (t, x) = r
+  f(t, x)
+
+# goes on with the table and the answer, or ends the program with the message. A `do` block cannot take a pair apart:
+#   T.use(String, Unit, T.median("Age", t), t => +age => do IO<Unit>: ...)
+def use(-A: Type, -B: Type, r: Res(With(A)), f: Table() -> A -> IO(B)) -> IO(B):
+  IO.bind(With(A), B, IO.pass(With(A), r), r => opened(A, B, f, r))
 
 # ---- files and the terminal ----
 
@@ -119,3 +130,16 @@ def both(a: Cond(), b: Cond()) -> Cond():
 
 def either(a: Cond(), b: Cond()) -> Cond():
   Where.Either{a, b}
+
+# ---- missing values ----
+
+# the value in the place of every missing one
+def fill(+name: String, value: String, t: Table()) -> Res(Table()):
+  Fill.fill(name, value, t)
+
+# of the values that are there; written, so that it can go to `fill`, for this table or another
+def mean(+name: String, t: Table()) -> Res(With(String)):
+  Fill.stat(Fill.Mean{}, name, t)
+
+def median(+name: String, t: Table()) -> Res(With(String)):
+  Fill.stat(Fill.Median{}, name, t)
