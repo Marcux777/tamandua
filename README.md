@@ -1,11 +1,39 @@
 # tamandua
 
-Tabelas para aprendizado de máquina em [Bend 2](https://github.com/bendlang/bend) puro. O nome é do tamanduá-bandeira,
-o "urso-formigueiro" brasileiro.
+**English** · [Português (Brasil)](README.pt-BR.md)
 
-Versão 0.2, em desenvolvimento: lê CSV, prepara as colunas para um modelo e entrega uma matriz.
+Prepare CSV data for machine learning in pure [Bend 2](https://github.com/bendlang/bend).
+Tamandua reads tables, fills missing values, encodes categories and produces an `F32` matrix.
+The project takes its name from Brazil’s giant anteater, the *tamanduá-bandeira*.
 
-```python
+**Version 0.2 in development** · [API](tamandua.bend) · [Specification](docs/specification.md) · [Contributing](CONTRIBUTING.md#english)
+
+## From CSV to your first matrix
+
+With Git and Docker Compose installed, run the [train and test example](examples/features.bend).
+The container includes Bend 2.0.40 and Clang.
+
+```sh
+git clone https://github.com/Marcux777/tamandua.git
+cd tamandua
+docker compose up -d dev
+docker compose exec dev sh -c 'mkdir -p build && bend examples/features.bend -o build/features && build/features'
+```
+
+The example learns the median age, mean fare and ticket categories from the training set.
+It applies them to both tables. The last line shows three ticket indicators, an age filled
+with the training median and the fare.
+
+```text
+first row of the test matrix:  0  1  0  35  8.05
+```
+
+## Filter rows and fill missing values
+
+This example keeps fares above 7.50. The median of the known ages in that group is 36.5.
+Save the snippet as `demo.bend` in the repository root and run `docker compose exec dev bend demo.bend`.
+
+```bend
 import Base
 import ./tamandua.bend as T
 
@@ -30,106 +58,100 @@ Cabin        Str  1 missing   "C85"  null  "C123"
 ok
 ```
 
-[examples/features.bend](examples/features.bend) vai de dois arquivos, treino e teste, até a matriz do modelo.
+## Available operations
 
-| Para | Funções |
+| Task | Functions |
 |---|---|
-| arquivos e terminal | `read_csv`, `write_csv`, `read_as`, `write_as` (outro separador e vírgula decimal), `show` |
-| colunas e linhas | `select`, `drop`, `names`, `rows` |
-| filtro | `filter` com `lt`, `le`, `gt`, `ge`, `eq`, `one_of`, `missing`, `negate`, `both`, `either` |
-| faltantes | `fill`, `mean`, `median`, `most` |
-| categorias | `categories`, `encode`, `one_hot`, `as_text` |
-| vetores | `floats`, `ints`, `matrix`, `put_floats`, `put_ints` |
+| Files and terminal | `read_csv`, `write_csv`, `read_as`, `write_as` (custom separators and decimal commas), `show` |
+| Columns and rows | `select`, `drop`, `names`, `rows` |
+| Filtering | `filter` with `lt`, `le`, `gt`, `ge`, `eq`, `one_of`, `missing`, `negate`, `both`, `either` |
+| Missing values | `fill`, `mean`, `median`, `most` |
+| Categories | `categories`, `encode`, `one_hot`, `as_text` |
+| Arrays | `floats`, `ints`, `matrix`, `put_floats`, `put_ints` |
 
-- **Três tipos de coluna:** `Int`, `Num` (`F32`) e `Str`, todos com valor faltante. O tipo vem de todas as linhas, não
-  de uma amostra, e um identificador como `007` continua texto.
-- **Texto vira número na leitura:** cada texto distinto entra uma vez num dicionário e a célula guarda o código.
-- **Estatística separada do preenchimento:** `median` devolve um valor e `fill` o usa, para que o número do treino valha
-  também no teste.
-- **Faltante não é falso:** `Age < 30` não é verdadeiro nem falso para quem não tem idade, e negar não muda isso.
-- **Erro com endereço:** `train.csv: line 17: the row has 4 fields and the header 12`.
+- Columns can be `Int`, `Num` (`F32`) or `Str`. All three support missing values.
+  Type inference examines every row and preserves identifiers such as `007`.
+- Each distinct string goes into the table dictionary once. Cells store its code.
+- You can compute the median on training data and pass the result to `fill` on test data.
+- When age is missing, both `Age < 30` and its negation are unknown. The filter drops that row.
+- Errors tell you where to look, as in `train.csv: line 17: the row has 4 fields and the header 12`.
 
-O comportamento exato está em [docs/especificacao.md](docs/especificacao.md).
+See the [specification](docs/specification.md) for the full behavior.
 
-## Como usar
+## Tests and other examples
 
-O Bend (2.0.40) e o clang ficam no contêiner; nada é instalado na máquina.
+These commands check the library, benchmark reading against Polars and run
+[a CSV writing example](examples/submission.bend) that creates `build/submission.csv`.
+Python and Polars are for testing and benchmarking. The library itself only needs Bend.
 
 ```sh
-docker compose up -d dev                # cria e liga o contêiner
-docker compose exec dev make check      # verifica os módulos e roda os testes
-docker compose exec dev make bench      # mede a leitura contra o Polars
-docker compose exec dev bash -c 'bend examples/submission.bend -o build/submission && build/submission'
+docker compose exec dev make check
+docker compose exec dev make bench
+docker compose exec dev sh -c 'mkdir -p build && bend examples/submission.bend -o build/submission && build/submission'
 ```
 
-Python e Polars só aparecem nos testes e nas medições. A biblioteca não depende deles.
+## Project structure
 
-## Organização
+[`tamandua.bend`](tamandua.bend) exposes the public API. In `src/`, only `file.bend` performs I/O.
+The other modules are pure.
 
-`tamandua.bend` é toda a interface pública. Em `src/`, só `file.bend` faz entrada e saída; o resto é puro.
-
-| Módulo | Cuida de |
+| Module | Responsibility |
 |---|---|
-| `file.bend` | abrir, ler em blocos, gravar, imprimir |
-| `parse.bend` | a leitura inteira: cabeçalho, linhas, fim do arquivo, segunda leitura |
-| `lex.bend` | a gramática do CSV: de bytes a campos |
-| `field.bend` | o que um campo diz: faltante, número ou texto |
-| `num.bend` | o `F32` mais próximo de um decimal |
-| `wide.bend` | aritmética inteira para arredondar decimais e médias |
-| `column.bend` | de campos a uma coluna, com o tipo que cresce com a evidência |
-| `strs.bend` | o dicionário de textos |
-| `table.bend` | a tabela, os tipos e as colunas por nome |
-| `value.bend` | um valor escrito na chamada (`"18"`), como célula de uma coluna |
-| `where.bend` | as condições e o filtro |
-| `limit.bend` | comparar inteiros com um limite decimal, sem arredondar |
-| `fill.bend` | preencher faltantes, média e mediana |
-| `category.bend` | textos como categorias e como números |
-| `matrix.bend` | colunas como vetores e vetores como colunas |
-| `format.bend` | de células a texto e ao CSV gravado |
-| `style.bend` | o separador e o decimal de um arquivo |
-| `show.bend` | o que `show` imprime |
-| `err.bend`, `arr.bend`, `utf8.bend` | erros, vetores que crescem, UTF-8 |
+| `file.bend` | Opening files, reading chunks, writing and printing |
+| `parse.bend` | Header, rows, end of file and second pass |
+| `lex.bend` | Splitting CSV bytes into fields |
+| `field.bend` | Recognizing missing values, numbers and text |
+| `num.bend` | Converting a decimal to the nearest `F32` |
+| `wide.bend` | Integer arithmetic for rounding decimals and means |
+| `column.bend` | Building a column and refining its type as evidence arrives |
+| `strs.bend` | The string dictionary |
+| `table.bend` | Tables, types and column lookup |
+| `value.bend` | Interpreting a function argument such as `"18"` as a cell |
+| `where.bend` | Conditions and filtering |
+| `limit.bend` | Comparing integers against decimal bounds without rounding |
+| `fill.bend` | Filling missing values, means and medians |
+| `category.bend` | Categories and numeric encoding |
+| `matrix.bend` | Converting between columns and arrays |
+| `format.bend` | Formatting cells and CSV output |
+| `style.bend` | Field and decimal separators |
+| `show.bend` | Table previews |
+| `err.bend`, `arr.bend`, `utf8.bend` | Errors, growing arrays and UTF-8 |
 
-A leitura tem dois estágios por bloco de 256 KiB: `lex.bend` separa os campos, depois cada coluna pega os seus num laço
-próprio para o seu tipo. Se uma coluna de números revela um texto no meio do arquivo, o arquivo é lido outra vez, já
-com os tipos certos.
+Reading runs in two stages per 256 KiB chunk. First, `lex.bend` splits fields. Each column then reads
+its own fields in a loop specialized for its type. If text turns up in a numeric column, the reader
+makes a second pass with the final column types.
 
-## Velocidade
+## Performance
 
-As medições abaixo são anteriores à mudança de arredondamento e média. A leitura de 200 mil linhas e 11 colunas
-(16 MB) usou o melhor tempo de 15 execuções num Ryzen 7 7700 ocupado com outros trabalhos em 19/12/2026.
+These measurements predate the changes to rounding and means. The table covers 200,000 rows and 11 columns
+(16 MB), using the best of 15 runs on a Ryzen 7 7700 sharing the machine with other work on December 19, 2026.
 
-| | Tempo | CPU | Memória |
+| Reader | Elapsed | CPU | Memory |
 |---|---|---|---|
-| tamandua | 0,136 s | 0,135 s | 35 MB |
-| bend-frame | 0,205 s | 0,252 s | 56 MB |
-| Polars, 1 thread | 0,036 a 0,048 s | | |
-| Polars, todas as threads | 0,026 a 0,031 s | | |
+| tamandua | 0.136 s | 0.135 s | 35 MB |
+| bend-frame | 0.205 s | 0.252 s | 56 MB |
+| Polars, 1 thread | 0.036 to 0.048 s | | |
+| Polars, all threads | 0.026 to 0.031 s | | |
 
-Nessa mesma tabela, filtrar, calcular a média e codificar categorias levam até 4 ms cada, e a mediana, uns 15 ms. A
-leitura usa uma thread. Gravar o mesmo arquivo leva cerca de 1 s: quase tudo está na conversão de `F32` em texto da
-biblioteca base do Bend.
+On the same table, filtering, computing the mean and encoding categories each took up to 4 ms.
+The median took about 15 ms. Reading used one thread. Writing took about 1 s, mostly in Bend’s
+standard library converting `F32` values to text.
 
-**Cuidado com `+` em listas.** O Bend 2.0.40 decide por tipo, no programa inteiro, o que precisa de contagem de
-referência. Se o seu programa entrega a mesma `List` a duas funções, como `+textos` usado no `encode` do treino e no do
-teste, os bytes do arquivo também passam a ser contados, e ler fica cerca de 40% mais lento (0,15 s para 0,21 s nessa
-tabela). O resultado é o mesmo. Para evitar, escreva a lista como uma função (`def FEATURES() -> List<&2, String>`) ou
-peça `categories` duas vezes. Textos e condições podem ser reutilizados sem custo.
+**Reusing lists with `+`.** Bend 2.0.40 chooses reference counting per type across the whole program.
+Passing one `List` to two functions, such as using `+texts` to encode both training and test data,
+can also enable reference counting for the file bytes. Reading took about 40% longer on this table
+(0.15 s to 0.21 s) with the same result. You can define the list as a function
+(`def FEATURES() -> List<&2, String>`) or call `categories` twice. Strings and conditions can be reused at no cost.
 
-## Próximos passos
+## Contributing
 
-Agrupar e juntar tabelas.
+We welcome [issues](https://github.com/Marcux777/tamandua/issues) and pull requests in English or Brazilian Portuguese.
+A small CSV that reproduces a parsing error or a usage example makes a good first contribution.
+See the [contributing guide](CONTRIBUTING.md#english). Keep personal and confidential data out of examples.
 
-## Problemas e ideias
+Grouping and joins are next on the roadmap. For machine learning models in Bend,
+see [Sucuri](https://github.com/Marcux777/sucuri), currently at the contract stage.
 
-Abra uma [issue](https://github.com/Marcux777/tamandua/issues), em português ou inglês.
-
-- **Algo deu errado:** mande o menor CSV e o menor programa que mostram o problema, o que saiu e o que você esperava. Se
-  souber, cite a regra da [especificação](docs/especificacao.md), como `C4` ou `F3`.
-- **Falta alguma coisa:** conte o que você quer fazer com os dados, de preferência com um exemplo de entrada e de saída.
-
-Não publique dados pessoais ou sigilosos nos exemplos.
-
-## Licença
+## License
 
 [MIT](LICENSE).

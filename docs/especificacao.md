@@ -1,5 +1,7 @@
 # Especificação do tamandua 0.2
 
+[English](specification.md) · **Português (Brasil)** · [Início](../README.pt-BR.md)
+
 Tabelas para preparar dados de ML em Bend puro. Esta é a fonte do comportamento esperado; mudou o
 comportamento, muda aqui primeiro. Os testes citam as regras pelo código (T1, C4...).
 
