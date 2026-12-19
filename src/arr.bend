@@ -36,3 +36,11 @@ def shift(n: Nat, +from: U32, +i: U32, +less: U32, r: Array<U32> & U32) -> Array
     case 1n+p Tuple{a, +x}:
       +j = U32.inc(from)
       shift(p, j, U32.inc(i), less, Array.get(U32, Array.set(U32, a, i, (x - less : U32)), j))
+
+# a list in the first cells of `to`, from i on
+def fill(xs: List<&2, U32>, +i: U32, to: Array<U32>) -> Array<U32>:
+  match xs:
+    case Nil{}:
+      to
+    case Con{x, t}:
+      fill(t, U32.inc(i), Array.set(U32, to, i, x))

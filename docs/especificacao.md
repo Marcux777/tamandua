@@ -49,6 +49,12 @@ datas e processamento maior que a memória. O 0.1 também não dá acesso às c�
   separador de milhar: `1.234,56` é texto. Um arquivo lido com o separador errado não é erro: vira uma tabela de
   uma coluna, que `show` deixa ver.
 
+## Valores escritos
+
+- **V1.** Um valor passado a uma função é escrito como apareceria num CSV com ponto decimal, e é lido pelas mesmas
+  regras (C5 a C7): `"18"`, `"-2.5"`, `"S"`. Um marcador de faltante (C5) não é um valor: é erro.
+- **V2.** Valor que não cabe no tipo da coluna é erro, nunca um resultado vazio.
+
 ## Colunas
 
 - **S1.** `select` devolve as colunas pedidas, na ordem pedida. Nome que não existe, nome pedido duas vezes
@@ -57,6 +63,19 @@ datas e processamento maior que a memória. O 0.1 também não dá acesso às c�
   24 caracteres é cortado, e caractere de controle sai como espaço.
 - **S3.** `drop` tira as colunas pedidas e mantém as outras na ordem. Valem os erros de S1; tirar todas é erro.
 - **S4.** Uma tabela nunca tem duas colunas com o mesmo nome.
+
+## Filtro
+
+- **F1.** `filter` mantém, na ordem, as linhas em que a condição é verdadeira.
+- **F2.** Condições: `lt`, `le`, `gt`, `ge` (colunas de número), `eq` e `one_of` (qualquer coluna), `missing`, e as
+  combinações `negate`, `both`, `either`.
+- **F3.** Comparar um valor faltante não dá verdadeiro nem falso, e sim desconhecido. `negate` de desconhecido é
+  desconhecido. Com um lado desconhecido, `both` é falso se o outro for falso, `either` é verdadeiro se o outro for
+  verdadeiro, e nos demais casos o resultado é desconhecido. Linha desconhecida sai.
+- **F4.** Numa coluna `Int` a comparação é exata, sem arredondar a coluna nem o limite, que pode ter decimais e quantos
+  algarismos quiser (`"17.9999999"`). Em `eq` e `one_of`, o valor é escrito como inteiro (`"18"`, não `"18.0"`). Numa
+  coluna `Num` o valor escrito vira o `F32` mais próximo antes de comparar, como os da coluna.
+- **F5.** `one_of` com lista vazia é falso para todo valor presente.
 
 ## Gravação de CSV
 

@@ -1,15 +1,18 @@
 # tamandua: tables for machine learning, in pure Bend. This is the whole public interface; src/ is not.
 #
 #   t : T.Table() <- IO.try(T.Table(), T.read_csv("train.csv"))
-#   t : T.Table() <- IO.pass(T.Table(), T.select(["PassengerId", "Age"], t))
+#   t : T.Table() <- IO.pass(T.Table(), T.filter(T.lt("Age", "18"), t))
 #   t : T.Table() <- T.show(t)
 #
 # A table has one owner: a function that takes one gives it back, alone or with what was asked of it, With(A). What can
 # go wrong comes as a Res, Base's Result, which IO.pass and IO.try open, ending the program with the message.
+#
+# A value given to a function is written as it would be in a CSV: "18", "-2.5", "S".
 import Base
 import ./src/file.bend as File_
 import ./src/style.bend as Style
 import ./src/table.bend as Tab
+import ./src/where.bend as Where
 
 def Table() -> Type:
   Tab.Table
@@ -75,3 +78,44 @@ def rows(t: Table()) -> With(U32):
   match t:
     case Tab.Table{+rows, cols, strs}:
       (Tab.Table{rows, cols, strs}, rows)
+
+# may be used more than once, as any Data
+def Cond() -> Data:
+  Where.Cond
+
+# the rows where the condition is true, in order
+def filter(c: Cond(), t: Table()) -> Res(Table()):
+  Where.filter(c, t)
+
+# a column of numbers against a value: less than, at most, greater than, at least
+def lt(name: String, value: String) -> Cond():
+  Where.On{name, Where.Under{value, True{}, False{}}}
+
+def le(name: String, value: String) -> Cond():
+  Where.On{name, Where.Under{value, False{}, False{}}}
+
+def gt(name: String, value: String) -> Cond():
+  Where.On{name, Where.Under{value, False{}, True{}}}
+
+def ge(name: String, value: String) -> Cond():
+  Where.On{name, Where.Under{value, True{}, True{}}}
+
+# any column against one value, or several
+def eq(name: String, value: String) -> Cond():
+  Where.On{name, Where.Among{Where.Value{value, Where.Ended{}}}}
+
+def one_of(name: String, values: List<&2, String>) -> Cond():
+  Where.On{name, Where.Among{Where.values(values)}}
+
+def missing(name: String) -> Cond():
+  Where.On{name, Where.Gap{}}
+
+# a comparison with a missing value is neither true nor false, and `negate` leaves it so
+def negate(a: Cond()) -> Cond():
+  Where.Not{a}
+
+def both(a: Cond(), b: Cond()) -> Cond():
+  Where.Both{a, b}
+
+def either(a: Cond(), b: Cond()) -> Cond():
+  Where.Either{a, b}
