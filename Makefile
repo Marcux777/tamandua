@@ -10,13 +10,14 @@ types:
 test: | build
 	tests/run.sh
 
-compare: build/roundtrip
+compare: build/roundtrip build/apply
 	python3 tests/compare.py build/roundtrip 400
+	python3 tests/compare_ops.py build/apply 1500
 
 bench: build/read build/bench.csv
 	python3 bench/run.py
 
-build/roundtrip: tests/roundtrip.bend tamandua.bend $(wildcard src/*.bend) | build
+build/roundtrip build/apply: build/%: tests/%.bend tamandua.bend $(wildcard src/*.bend) | build
 	bend $< -o $@
 
 build/read: bench/read.bend tamandua.bend $(wildcard src/*.bend) | build

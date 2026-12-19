@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Runs each test that ends with its expected output in `#|` lines. With --update, writes what it printed there instead.
+# Runs each test that ends with its expected output in `#|` lines. With --update, writes what it printed there
+# instead; a new test starts with one empty `#|` line.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
 bad=0
 for t in tests/*.bend; do
-  [[ "${1:-}" == --update && "$t" != tests/roundtrip.bend ]] || grep -q '^#|' "$t" || continue
+  grep -q '^#|' "$t" || continue
   exe=build/$(basename "$t" .bend)
   bend "$t" -o "$exe"
   got=$("$exe" 2>&1 | sed 's/^/#|/')

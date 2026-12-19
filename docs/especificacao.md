@@ -120,8 +120,12 @@ datas e processamento maior que a memória. O 0.1 também não dá acesso às c�
 
 ## Como é verificado
 
-- `make test`: `tests/csv.bend`, caso a caso, com a saída esperada nas linhas `#|`.
+- `make test`: `tests/csv.bend` (leitura) e `tests/ops.bend` (operações e recusas), caso a caso, com a saída esperada
+  nas linhas `#|`.
 - `make compare`: CSVs aleatórios, inclusive maiores que um bloco de leitura, contra uma leitura independente em Python
   (`tests/compare.py`). Compara tipos, faltantes e cada valor; os `F32` são conferidos com frações exatas. Também
   confere G2.
+- `make compare` também sorteia sequências de operações sobre tabelas pequenas e compara com um modelo em Python
+  escrito a partir desta especificação (`tests/compare_ops.py`): tipos, valores, ordem, e o que tem de ser recusado. A
+  média é comparada com tolerância; o resto, bit a bit.
 - `F32` não é provado em Bend: os números são testados, não demonstrados. Ainda não há leis provadas sobre o código.

@@ -228,4 +228,5 @@ def main():
     print(f"{RUNS} files, {cells} cells, columns {seen}: equal; farthest number outside C7's exact range: {worst[0]} ulp")
 
 
-main()
+if __name__ == "__main__":
+    main()
