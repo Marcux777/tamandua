@@ -28,8 +28,9 @@ datas e processamento maior que a memória. O 0.1 também não dá acesso às c�
 
 - **C1.** A primeira linha não vazia traz os nomes. Nome repetido, ou que não é UTF-8, é erro. Um BOM UTF-8 no início é
   ignorado. Os textos das linhas são guardados byte a byte, sem conversão.
-- **C2.** O separador é a vírgula. Campo entre aspas pode conter separador, quebra de linha e aspas dobradas (`""`). Depois da aspa de fecho só
-  pode vir separador ou fim de linha; outra coisa é erro. Aspa no meio de um campo sem aspas é um caractere comum.
+- **C2.** O separador é a vírgula, salvo em C10. Campo entre aspas pode conter separador, quebra de linha e aspas
+  dobradas (`""`). Depois da aspa de fecho só pode vir separador ou fim de linha; outra coisa é erro. Aspa no meio de
+  um campo sem aspas é um caractere comum.
 - **C3.** `\n` e `\r\n` terminam a linha. Fora de aspas, `\r` é ignorado. A última linha pode não ter `\n`.
 - **C4.** Linha com mais ou menos campos que o cabeçalho é erro. Linha em branco é pulada, salvo em arquivo de uma
   coluna, onde é um valor faltante.
@@ -37,11 +38,16 @@ datas e processamento maior que a memória. O 0.1 também não dá acesso às c�
 - **C6.** Número: `-?dígitos[.dígitos][e[+-]dígitos]`, também `5.` e `.5`. Espaço em volta ou zero à
   esquerda sobrando (`007`, `01.5`) faz dele texto.
 - **C7.** Número com até 9 algarismos significativos: é o `F32` mais próximo do decimal quando, escrito como inteiro
-  vezes 10^k, k fica entre -15 e 6. Fora dessa faixa (`1e-20`, `1e25`) o erro é de até 3 ulps nos testes. Algarismos além do nono podem ser
-  descartados, com erro de no máximo 1 ulp. Acima de 3,4e38, infinito.
+  vezes 10^k, k fica entre -15 e 6. Fora dessa faixa (`1e-20`, `1e25`) o erro é de até 3 ulps nos testes. Algarismos
+  além do nono podem ser descartados, com erro de no máximo 1 ulp. Acima de 3,4e38, infinito.
 - **C8.** A leitura para no primeiro erro, com arquivo, linha e motivo. Nenhuma linha é descartada em silêncio.
 - **C9.** Limites: arquivo menor que 4 GiB e menos de 2^31 linhas, bytes de texto distinto e bytes numa linha. Passou
   disso, é erro.
+
+- **C10.** `read_as` e `write_as` trocam o separador de campos e o decimal. O separador é qualquer byte ASCII que não
+  faça parte de um número, de aspas ou de fim de linha, e é diferente do decimal. O decimal é `.` ou `,`. Não há
+  separador de milhar: `1.234,56` é texto. Um arquivo lido com o separador errado não é erro: vira uma tabela de
+  uma coluna, que `show` deixa ver.
 
 ## Colunas
 

@@ -26,15 +26,16 @@ def Cls.rare(dot: Bool, minus: Bool, plus: Bool, e: Bool) -> Cls:
     case False{} False{} False{} False{}:
       Oth{}
 
-def Cls.pick(dig: Bool, +c: U32) -> Cls:
+def Cls.pick(dig: Bool, +dec: U32, +c: U32) -> Cls:
   match dig:
     case True{}:
       Dig{}
     case False{}:
-      Cls.rare(U32.is_eq(c, 46), U32.is_eq(c, 45), U32.is_eq(c, 43), U32.is_eq(U32.or(c, 32), 101))
+      Cls.rare(U32.is_eq(c, dec), U32.is_eq(c, 45), U32.is_eq(c, 43), U32.is_eq(U32.or(c, 32), 101))
 
-def Cls.of(+c: U32) -> Cls:
-  Cls.pick(U32.is_lt((c - 48 : U32), 10), c)
+# `dec` is the decimal point
+def Cls.of(+dec: U32, +c: U32) -> Cls:
+  Cls.pick(U32.is_lt((c - 48 : U32), 10), dec, c)
 
 # Where the bytes read so far stand in -?digits[.digits][e[+-]digits] (C6)
 type Num is Data:
@@ -144,7 +145,7 @@ def Acc.push(+k: Cls, +c: U32, a: Acc) -> Acc:
 type Read is Type:
   Read{bytes: Array<U32>, acc: Acc}
 
-def number(n: Nat, +i: U32, a: Acc, r: Array<U32> & U32) -> Read:
+def number(n: Nat, +dec: U32, +i: U32, a: Acc, r: Array<U32> & U32) -> Read:
   match n a r:
     case _ Acc{NBad{}, m, up, down, x, neg, xneg} Tuple{bytes, _}:
       Read{bytes, Acc{NBad{}, m, up, down, x, neg, xneg}}
@@ -152,7 +153,7 @@ def number(n: Nat, +i: U32, a: Acc, r: Array<U32> & U32) -> Read:
       Read{bytes, a}
     case 1n+p a Tuple{bytes, +c}:
       +j = U32.inc(i)
-      number(p, j, Acc.push(Cls.of(c), c, a), Array.get(U32, bytes, j))
+      number(p, dec, j, Acc.push(Cls.of(dec, c), c, a), Array.get(U32, bytes, j))
 
 # The first bytes packed in a U32, enough to tell the markers, all of 2 to 4 bytes: NA, N/A, NaN, nan, null, NULL, None
 def key(n: Nat, +i: U32, +k: U32, r: Array<U32> & U32) -> Array<U32> & U32:
@@ -215,7 +216,8 @@ def judge(+base: U32, +len: U32, r: Read) -> Field:
     case Read{bytes, Acc{NZero{}, m, up, down, x, neg, xneg}}:
       Field{bytes, 1, Acc{NZero{}, m, up, down, x, neg, xneg}}
     case Read{bytes, Acc{NInt{}, +m, +up, down, x, neg, xneg}}:
-      Field{bytes, int.bits(Bool.and(U32.is_eq(up, 0), U32.is_lt(m, 2147483648))), Acc{NInt{}, m, up, down, x, neg, xneg}}
+      Field{bytes, int.bits(Bool.and(U32.is_eq(up, 0), U32.is_lt(m, 2147483648))),
+        Acc{NInt{}, m, up, down, x, neg, xneg}}
     case Read{bytes, Acc{NFrac{}, m, up, down, x, neg, xneg}}:
       Field{bytes, 2, Acc{NFrac{}, m, up, down, x, neg, xneg}}
     case Read{bytes, Acc{NPow{}, m, up, down, x, neg, xneg}}:
@@ -224,17 +226,17 @@ def judge(+base: U32, +len: U32, r: Read) -> Field:
       text(bytes, base, len)
 
 # `known` says that the column is text already, so a number in it does not matter
-def read.go(empty: Bool, known: Bool, bytes: Array<U32>, +base: U32, +len: U32) -> Field:
+def read.go(empty: Bool, known: Bool, +dec: U32, bytes: Array<U32>, +base: U32, +len: U32) -> Field:
   match empty known:
     case True{} _:
       Field{bytes, 0, Acc.new()}
     case False{} True{}:
       text(bytes, base, len)
     case False{} False{}:
-      judge(base, len, number(U32.to_nat(len), base, Acc.new(), Array.get(U32, bytes, base)))
+      judge(base, len, number(U32.to_nat(len), dec, base, Acc.new(), Array.get(U32, bytes, base)))
 
-def read(known: Bool, bytes: Array<U32>, +base: U32, +len: U32) -> Field:
-  read.go(U32.is_eq(len, 0), known, bytes, base, len)
+def read(known: Bool, +dec: U32, bytes: Array<U32>, +base: U32, +len: U32) -> Field:
+  read.go(U32.is_eq(len, 0), known, dec, bytes, base, len)
 
 # ---- its value ----
 

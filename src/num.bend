@@ -160,3 +160,14 @@ def of_bits(x: U32) -> F32:
   match x:
     case U32{w}:
       F32{w}
+
+# the F32 of an integer in two's complement
+def of_int.if(neg: Bool, +x: U32) -> F32:
+  match neg:
+    case True{}:
+      F32.neg(U32.to_f32((0 - x : U32)))
+    case False{}:
+      U32.to_f32(x)
+
+def of_int(+x: U32) -> F32:
+  of_int.if(U32.is_ge(x, 2147483648), x)

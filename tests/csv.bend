@@ -48,7 +48,8 @@ def pick(names: List<&2, String>) -> IO(Unit):
 
 def main() -> IO(Unit):
   do IO<Unit>:
-    given("types (T1-T4)", "i,n,s,late,id,zero,none\n1,1.5,a,1,1,007,\n-2,2,b,2.5,3000000000,1,NA\n,nan,,,null,2,None\n")
+    given("types (T1-T4)",
+      "i,n,s,late,id,zero,none\n1,1.5,a,1,1,007,\n-2,2,b,2.5,3000000000,1,NA\n,nan,,,null,2,None\n")
     given("a big integer among decimals is a number (T3)", "x\n3000000000\n0.5\n")
     given("numbers (C6)", "a,b,c,d,e\n.5,5.,1e3,-1E-2,1e+2\n")
     given("not numbers (C6)", "a,b,c,d,e,f\n+5,1e,-,.,1.2.3,5 \n")

@@ -8,6 +8,7 @@
 # go wrong comes as a Res, Base's Result, which IO.pass and IO.try open, ending the program with the message.
 import Base
 import ./src/file.bend as File_
+import ./src/style.bend as Style
 import ./src/table.bend as Tab
 
 def Table() -> Type:
@@ -24,11 +25,32 @@ def With(-A: Type) -> Type:
 
 # reads a whole file; the types come from all of its rows
 def read_csv(+path: String) -> IO(Res(Table())):
-  File_.read(path)
+  File_.read(Style.comma(), path)
 
 # replaces the file; if the writing fails, what was there is gone and the new file is incomplete
 def write_csv(+path: String, t: Table()) -> IO(Res(Table())):
-  File_.write(path, t)
+  File_.write(Style.comma(), path, t)
+
+def read_as.if(s: Result<&2, &2, String, Style.Style>, +path: String) -> IO(Res(Table())):
+  match s:
+    case Done{y}:
+      File_.read(y, path)
+    case Fail{why}:
+      IO.pure(Res(Table()), Tab.refuse(Table(), "read_as: " ++ why))
+
+# the same with another separator and decimal: read_as(';', ',', path) for "1,5;2"
+def read_as(sep: Char, dec: Char, +path: String) -> IO(Res(Table())):
+  read_as.if(Style.of(sep, dec), path)
+
+def write_as.if(s: Result<&2, &2, String, Style.Style>, +path: String, t: Table()) -> IO(Res(Table())):
+  match s:
+    case Done{y}:
+      File_.write(y, path, t)
+    case Fail{why}:
+      IO.pure(Res(Table()), Tab.refuse(Table(), "write_as: " ++ why))
+
+def write_as(sep: Char, dec: Char, +path: String, t: Table()) -> IO(Res(Table())):
+  write_as.if(Style.of(sep, dec), path, t)
 
 # prints a line for each column: type, missing values and the first values
 def show(t: Table()) -> IO(Table()):

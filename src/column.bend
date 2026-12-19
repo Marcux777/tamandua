@@ -19,20 +19,13 @@ def new(mark: U32) -> Build:
 
 # ---- a column changes type ----
 
-def int_bits(neg: Bool, +x: U32) -> U32:
-  match neg:
-    case True{}:
-      N.to_bits(F32.neg(U32.to_f32((0 - x : U32))))
-    case False{}:
-      N.to_bits(U32.to_f32(x))
-
 # a cell of an Unset or Int column, in type `to`
 def recast.cell(missing: Bool, to: T.Dtype, +x: U32) -> U32:
   match missing to:
     case True{} to:
       T.Dtype.missing(to)
     case False{} T.Num{}:
-      int_bits(U32.is_ge(x, 2147483648), x)
+      N.to_bits(N.of_int(x))
     case False{} _:
       x
 
@@ -109,16 +102,16 @@ def num.field(+mark: U32, dtype: T.Dtype, at: Array<U32>, cells: Array<U32>, k: 
       +now = U32.or(mark, bits)
       num.put(U32.is_eq(now, mark), now, U32.is_eq(bits, 0), dtype, acc, buf, at, cells, k)
 
-def num.span(mark: U32, dtype: T.Dtype, buf: Array<U32>, cells: Array<U32>, k: U32, s: Span) -> Run:
+def num.span(+dec: U32, mark: U32, dtype: T.Dtype, buf: Array<U32>, cells: Array<U32>, k: U32, s: Span) -> Run:
   match s:
     case Span{at, +from, to}:
-      num.field(mark, dtype, at, cells, k, F.read(False{}, buf, from, (to - from : U32)))
+      num.field(mark, dtype, at, cells, k, F.read(False{}, dec, buf, from, (to - from : U32)))
 
 # n fields, one every `want`, of a column that is not text
-def nums(n: Nat, +i: U32, +want: U32, +dtype: T.Dtype, r: Run) -> Run:
+def nums(n: Nat, +dec: U32, +i: U32, +want: U32, +dtype: T.Dtype, r: Run) -> Run:
   match n r:
     case 1n+p Run{buf, at, cells, k, mark, True{}}:
-      nums(p, (i + want : U32), want, dtype, num.span(mark, dtype, buf, cells, k, span(i, at)))
+      nums(p, dec, (i + want : U32), want, dtype, num.span(dec, mark, dtype, buf, cells, k, span(i, at)))
     case _ r:
       r
 
@@ -148,16 +141,16 @@ def text.field(+mark: U32, from: U32, len: U32, at: Array<U32>, cells: Array<U32
       +now = U32.or(mark, bits)
       text.put(U32.is_eq(now, mark), U32.is_eq(bits, 0), now, from, len, buf, at, cells, k, strs)
 
-def text.span(+mark: U32, buf: Array<U32>, cells: Array<U32>, k: U32, strs: S.Strs, s: Span) -> Texts:
+def text.span(+dec: U32, +mark: U32, buf: Array<U32>, cells: Array<U32>, k: U32, strs: S.Strs, s: Span) -> Texts:
   match s:
     case Span{at, +from, to}:
       +len = (to - from : U32)
-      text.field(mark, from, len, at, cells, k, strs, F.read(U32.is_ne(U32.and(mark, 4), 0), buf, from, len))
+      text.field(mark, from, len, at, cells, k, strs, F.read(U32.is_ne(U32.and(mark, 4), 0), dec, buf, from, len))
 
-def texts(n: Nat, +i: U32, +want: U32, t: Texts) -> Texts:
+def texts(n: Nat, +dec: U32, +i: U32, +want: U32, t: Texts) -> Texts:
   match n t:
     case 1n+p Texts{Run{buf, at, cells, k, mark, True{}}, strs}:
-      texts(p, (i + want : U32), want, text.span(mark, buf, cells, k, strs, span(i, at)))
+      texts(p, dec, (i + want : U32), want, text.span(dec, mark, buf, cells, k, strs, span(i, at)))
     case _ t:
       t
 
@@ -176,22 +169,22 @@ def work.settle(from: T.Dtype, again: Bool, t: Texts) -> Work:
     case Texts{Run{buf, at, cells, +k, +mark, _}, strs}:
       work.settled(buf, at, k, mark, strs, settle(from, T.Dtype.of(mark), k, cells, again))
 
-def work.loop(dtype: T.Dtype, +n: Nat, +i: U32, +want: U32, strs: S.Strs, r: Run) -> Texts:
+def work.loop(dtype: T.Dtype, +dec: U32, +n: Nat, +i: U32, +want: U32, strs: S.Strs, r: Run) -> Texts:
   match dtype:
     case T.Str{}:
-      texts(n, i, want, Texts{r, strs})
+      texts(n, dec, i, want, Texts{r, strs})
     case +dtype:
-      Texts{nums(n, i, want, dtype, r), strs}
+      Texts{nums(n, dec, i, want, dtype, r), strs}
 
 # from row k to row `to`; the fields of the chunk begin at row `from`. Each stop adds a bit of evidence and there are
 # four, so five rounds always get to the end.
-def work(rounds: Nat, +c: U32, +want: U32, +from: U32, +to: U32, w: Work) -> Work:
+def work(rounds: Nat, +dec: U32, +c: U32, +want: U32, +from: U32, +to: U32, w: Work) -> Work:
   match rounds w:
     case 0n w:
       w
     case 1n+p Work{Texts{Run{buf, at, cells, +k, +mark, going}, strs}, again}:
       +dtype = T.Dtype.of(mark)
-      work(p, c, want, from, to, work.settle(dtype, again, work.loop(dtype, U32.to_nat((to - k : U32)),
+      work(p, dec, c, want, from, to, work.settle(dtype, again, work.loop(dtype, dec, U32.to_nat((to - k : U32)),
         (c + ((k - from : U32) * want : U32) : U32), want, strs, Run{buf, at, cells, k, mark, going})))
 
 # what the columns share while they take a chunk, and the ones that are ready, last first
@@ -203,21 +196,21 @@ def take.end(room: U32, done: List<&1, Build>, w: Work) -> Shared:
     case Work{Texts{Run{buf, at, cells, _, mark, _}, strs}, again}:
       Shared{buf, at, strs, again, Build{mark, cells, room} <> done}
 
-def take.grown(+c: U32, +want: U32, +from: U32, +to: U32, mark: U32, buf: Array<U32>, at: Array<U32>, strs: S.Strs,
-  again: Bool, done: List<&1, Build>, g: A.Grown) -> Shared:
+def take.grown(+dec: U32, +c: U32, +want: U32, +from: U32, +to: U32, mark: U32, buf: Array<U32>, at: Array<U32>,
+  strs: S.Strs, again: Bool, done: List<&1, Build>, g: A.Grown) -> Shared:
   match g:
     case A.Grown{cells, room}:
-      take.end(room, done, work(5n, c, want, from, to,
+      take.end(room, done, work(5n, dec, c, want, from, to,
         Work{Texts{Run{buf, at, cells, from, mark, True{}}, strs}, again}))
 
 # rows from .. to - 1, whose fields are in the shared arrays, into every column
-def take(bs: List<&1, Build>, +c: U32, +want: U32, +from: U32, +to: U32, s: Shared) -> Shared:
+def take(bs: List<&1, Build>, +dec: U32, +c: U32, +want: U32, +from: U32, +to: U32, s: Shared) -> Shared:
   match bs s:
     case Nil{} s:
       s
     case Con{Build{mark, cells, room}, t} Shared{buf, at, strs, again, done}:
-      take(t, U32.inc(c), want, from, to,
-        take.grown(c, want, from, to, mark, buf, at, strs, again, done, A.grow(U32.inc(to), from, cells, room)))
+      take(t, dec, U32.inc(c), want, from, to,
+        take.grown(dec, c, want, from, to, mark, buf, at, strs, again, done, A.grow(U32.inc(to), from, cells, room)))
 
 # ---- the finished columns ----
 

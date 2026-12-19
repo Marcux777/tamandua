@@ -10,6 +10,7 @@ import ./column.bend as C
 import ./err.bend as E
 import ./lex.bend as L
 import ./strs.bend as S
+import ./style.bend as Y
 import ./table.bend as T
 import ./utf8.bend as U
 
@@ -115,35 +116,35 @@ def body.taken(names: List<&2, String>, want: U32, rows: U32, top: U32, count: U
         strs, List.reverse(&1, C.Build, done), again}
 
 # The complete rows go to the columns. The dictionary gets room for all of their fields first.
-def body.take(names: List<&2, String>, +want: U32, +rows: U32, s: L.Store, strs: S.Strs, cols: List<&1, C.Build>,
-  again: Bool) -> Reader:
+def body.take(+dec: U32, names: List<&2, String>, +want: U32, +rows: U32, s: L.Store, strs: S.Strs,
+  cols: List<&1, C.Build>, again: Bool) -> Reader:
   match s:
     case L.Store{L.Fields{buf, at, +top, count, +row, line, start, mode, errs}, broom, aroom}:
       +to = (rows + U32.div(row, want) : U32)
       body.taken(names, want, to, top, count, row, line, start, mode, broom, aroom,
-        C.take(cols, 0, want, rows, to, C.Shared{buf, at, S.reserve(U32.min(row, top), top, strs), again, []}))
+        C.take(cols, dec, 0, want, rows, to, C.Shared{buf, at, S.reserve(U32.min(row, top), top, strs), again, []}))
 
 # 2^31 is what an array of this library holds (C9)
 def small(+used: U32, +n: U32) -> Bool:
   U32.is_lt(used, (2147483640 - n : U32))
 
-def body.small(small: Bool, names: List<&2, String>, want: U32, rows: U32, s: L.Store, strs: S.Strs,
+def body.small(small: Bool, dec: U32, names: List<&2, String>, want: U32, rows: U32, s: L.Store, strs: S.Strs,
   cols: List<&1, C.Build>, again: Bool) -> Reader:
   match small:
     case True{}:
-      body.take(names, want, rows, s, strs, cols, again)
+      body.take(dec, names, want, rows, s, strs, cols, again)
     case False{}:
       Failed{E.Err{0, E.TooBig{}}}
 
 # after a split
-def body(names: List<&2, String>, want: U32, +rows: U32, s: L.Store, strs: S.Strs, cols: List<&1, C.Build>,
-  again: Bool) -> Reader:
+def body(dec: U32, names: List<&2, String>, want: U32, +rows: U32, s: L.Store, strs: S.Strs,
+  cols: List<&1, C.Build>, again: Bool) -> Reader:
   match s strs:
     case L.Store{L.Fields{buf, at, top, count, row, line, start, mode, Con{err, _}}, broom, aroom} _:
       Failed{err}
     case L.Store{L.Fields{buf, at, +top, count, +row, line, start, mode, Nil{}}, broom, aroom}
       S.Strs{bytes, meta, table, +texts, +stop, room, mask}:
-      body.small(Bool.and(small(rows, row), Bool.and(small(stop, top), U32.is_lt(texts, 1000000000))), names, want,
+      body.small(Bool.and(small(rows, row), Bool.and(small(stop, top), U32.is_lt(texts, 1000000000))), dec, names, want,
         rows, L.Store{L.Fields{buf, at, top, count, row, line, start, mode, []}, broom, aroom},
         S.Strs{bytes, meta, table, texts, stop, room, mask}, cols, again)
 
@@ -157,51 +158,51 @@ def cut.end(broom: U32, aroom: U32, s: L.Split) -> Cut:
     case L.Split{bs, fields}:
       Cut{bs, L.Store{fields, broom, aroom}}
 
-def cut.go(+n: U32, +want: U32, bs: List<&2, U32>, s: L.Store) -> Cut:
+def cut.go(+sep: U32, +n: U32, +want: U32, bs: List<&2, U32>, s: L.Store) -> Cut:
   match s:
     case L.Store{fields, broom, aroom}:
-      cut.end(broom, aroom, L.split(U32.to_nat(n), want, L.Split{bs, fields}))
+      cut.end(broom, aroom, L.split(U32.to_nat(n), sep, want, L.Split{bs, fields}))
 
 # a row of 2^31 bytes or more does not fit
-def cut.fits(fits: Bool, +n: U32, +want: U32, bs: List<&2, U32>, s: L.Store) -> Cut:
+def cut.fits(fits: Bool, sep: U32, +n: U32, +want: U32, bs: List<&2, U32>, s: L.Store) -> Cut:
   match fits s:
     case True{} s:
-      cut.go(n, want, bs, L.reserve(n, s))
+      cut.go(sep, n, want, bs, L.reserve(n, s))
     case False{} L.Store{fields, broom, aroom}:
       Cut{[], L.Store{L.fail(E.TooBig{}, 0, fields), broom, aroom}}
 
-def cut(+n: U32, want: U32, bs: List<&2, U32>, s: L.Store) -> Cut:
+def cut(sep: U32, +n: U32, want: U32, bs: List<&2, U32>, s: L.Store) -> Cut:
   match s:
     case L.Store{L.Fields{buf, at, +top, count, row, line, start, mode, errs}, broom, aroom}:
-      cut.fits(small(top, n), n, want, bs,
+      cut.fits(small(top, n), sep, n, want, bs,
         L.Store{L.Fields{buf, at, top, count, row, line, start, mode, errs}, broom, aroom})
 
-def feed.cut(names: List<&2, String>, want: U32, rows: U32, strs: S.Strs, cols: List<&1, C.Build>, again: Bool, c: Cut)
-  -> Reader:
+def feed.cut(dec: U32, names: List<&2, String>, want: U32, rows: U32, strs: S.Strs, cols: List<&1, C.Build>,
+  again: Bool, c: Cut) -> Reader:
   match c:
     case Cut{_, store}:
-      body(names, want, rows, store, strs, cols, again)
+      body(dec, names, want, rows, store, strs, cols, again)
 
-def feed.body(+n: U32, bs: List<&2, U32>, rd: Reader) -> Reader:
-  match rd:
-    case Body{names, +want, rows, store, strs, cols, again}:
-      feed.cut(names, want, rows, strs, cols, again, cut(n, want, bs, store))
-    case rd:
+def feed.body(y: Y.Style, +n: U32, bs: List<&2, U32>, rd: Reader) -> Reader:
+  match y rd:
+    case Y.Style{sep, dec} Body{names, +want, rows, store, strs, cols, again}:
+      feed.cut(dec, names, want, rows, strs, cols, again, cut(sep, n, want, bs, store))
+    case _ rd:
       rd
 
 # the header may end inside the chunk, and the rows begin there
-def feed.head(+n: U32, marks: List<&2, U32>, c: Cut) -> Reader:
+def feed.head(y: Y.Style, +n: U32, marks: List<&2, U32>, c: Cut) -> Reader:
   match c:
     case Cut{bs, store}:
-      feed.body(n, bs, heading(marks, store))
+      feed.body(y, n, bs, heading(marks, store))
 
 # the next bytes of the file, at most n of them
-def feed(+n: U32, bs: List<&2, U32>, rd: Reader) -> Reader:
-  match rd:
-    case Heading{store, marks}:
-      feed.head(n, marks, cut(n, 0, bs, store))
-    case rd:
-      feed.body(n, bs, rd)
+def feed(y: Y.Style, +n: U32, bs: List<&2, U32>, rd: Reader) -> Reader:
+  match y rd:
+    case Y.Style{+sep, dec} Heading{store, marks}:
+      feed.head(Y.Style{sep, dec}, n, marks, cut(sep, n, 0, bs, store))
+    case y rd:
+      feed.body(y, n, bs, rd)
 
 # a byte order mark opens the file (C1)
 def skip_bom(bs: List<&2, U32>) -> List<&2, U32>:
@@ -229,11 +230,11 @@ def out(rd: Reader) -> Out:
     case Heading{_, _}:
       Bad{E.Err{0, E.NoHeader{}}}
 
-def finish(rd: Reader) -> Out:
-  match rd:
-    case Heading{L.Store{fields, broom, aroom}, marks}:
-      out(heading(marks, L.Store{L.finish(0, fields), broom, aroom}))
-    case Body{names, +want, rows, L.Store{fields, broom, aroom}, strs, cols, again}:
-      out(body(names, want, rows, L.Store{L.finish(want, fields), broom, aroom}, strs, cols, again))
-    case rd:
+def finish(y: Y.Style, rd: Reader) -> Out:
+  match y rd:
+    case Y.Style{sep, _} Heading{L.Store{fields, broom, aroom}, marks}:
+      out(heading(marks, L.Store{L.finish(sep, 0, fields), broom, aroom}))
+    case Y.Style{sep, dec} Body{names, +want, rows, L.Store{fields, broom, aroom}, strs, cols, again}:
+      out(body(dec, names, want, rows, L.Store{L.finish(sep, want, fields), broom, aroom}, strs, cols, again))
+    case _ rd:
       out(rd)

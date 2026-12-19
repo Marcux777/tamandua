@@ -46,7 +46,8 @@ def scalar(+code: U32) -> Bool:
 def decode.first(+c: U32, +v: U32, +n: Nat, text: String, good: Bool) -> Dec:
   +code = U32.or(v, U32.shln(U32.and(c, U32.shrn(63, n)), Nat.mul(n, 6n)))
   Dec{SCon{Chr{code}, text}, 0, 0n, Bool.and(good, Bool.and(Bool.and(Nat.is_ge(n, 1n), Nat.is_le(n, 3n)),
-    Bool.and(U32.is_eq(U32.shrn(c, Nat.sub(6n, n)), (U32.shln(4, n) - 2 : U32)), Bool.and(scalar(code), U32.is_ge(code, least(n))))))}
+    Bool.and(U32.is_eq(U32.shrn(c, Nat.sub(6n, n)), (U32.shln(4, n) - 2 : U32)),
+      Bool.and(scalar(code), U32.is_ge(code, least(n))))))}
 
 def decode.step(low: Bool, cont: Bool, +c: U32, d: Dec) -> Dec:
   match low cont d:

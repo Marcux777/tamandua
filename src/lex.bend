@@ -27,8 +27,9 @@ def Cls.pick(sep: Bool, nl: Bool, quo: Bool, cr: Bool) -> Cls:
     case False{} False{} False{} False{}:
       Oth{}
 
-def Cls.of(+c: U32) -> Cls:
-  Cls.pick(U32.is_eq(c, 44), U32.is_eq(c, 10), U32.is_eq(c, 34), U32.is_eq(c, 13))
+# `sep` separates the fields
+def Cls.of(+sep: U32, +c: U32) -> Cls:
+  Cls.pick(U32.is_eq(c, sep), U32.is_eq(c, 10), U32.is_eq(c, 34), U32.is_eq(c, 13))
 
 type Mode is Data:
   Begin{}   # nothing of the field read yet
@@ -145,12 +146,12 @@ def Mode.inside(m: Mode) -> Mode:
 
 # Does this byte surely belong to the field? False sends it to the tables, which are always right. A line end inside
 # quotes is for them too: it counts a line.
-def plain(m: Mode, +c: U32) -> Bool:
+def plain(m: Mode, +sep: U32, +c: U32) -> Bool:
   match m:
     case Begin{}:
-      Bool.or(U32.is_gt(c, 44), U32.is_eq(c, 32))
+      Bool.and(U32.is_ne(c, sep), Bool.or(U32.is_gt(c, 44), U32.is_eq(c, 32)))
     case Plain{}:
-      Bool.or(U32.is_gt(c, 44), U32.is_eq(c, 32))
+      Bool.and(U32.is_ne(c, sep), Bool.or(U32.is_gt(c, 44), U32.is_eq(c, 32)))
     case Quoted{}:
       Bool.or(U32.is_gt(c, 34), U32.is_eq(c, 32))
     case _:
@@ -160,12 +161,12 @@ def plain(m: Mode, +c: U32) -> Bool:
 type Scan is Type:
   Scan{bs: List<&2, U32>, ended: Bool, c: U32, to: Array<U32>, top: U32}
 
-def scan(bs: List<&2, U32>, go: Bool, +c: U32, +m: Mode, to: Array<U32>, +top: U32) -> Scan:
+def scan(bs: List<&2, U32>, go: Bool, +sep: U32, +c: U32, +m: Mode, to: Array<U32>, +top: U32) -> Scan:
   match bs go:
     case bs False{}:
       Scan{bs, False{}, c, to, top}
     case Con{+d, t} True{}:
-      scan(t, plain(m, d), d, m, Array.set(U32, to, top, c), U32.inc(top))
+      scan(t, plain(m, sep, d), sep, d, m, Array.set(U32, to, top, c), U32.inc(top))
     case Nil{} True{}:
       Scan{[], True{}, c, Array.set(U32, to, top, c), U32.inc(top)}
 
@@ -246,10 +247,10 @@ def act(e: Ev, fresh: Bool, +c: U32, +want: U32, f: Fields) -> Fields:
     case Junk{} Fields{buf, at, top, count, row, +line, start, mode, errs}:
       fail(E.AfterQuote{}, line, Fields{buf, at, top, count, row, line, start, mode, errs})
 
-def byte(+c: U32, +want: U32, f: Fields) -> Fields:
+def byte(+sep: U32, +c: U32, +want: U32, f: Fields) -> Fields:
   match f:
     case Fields{buf, at, top, +count, +row, line, start, +mode, errs}:
-      +k = Cls.of(c)
+      +k = Cls.of(sep, c)
       act(ev(mode, k), Bool.and(Mode.is_begin(mode), U32.is_eq(count, row)), c, want,
         Fields{buf, at, top, count, row, (line + Bool.to_u32(U32.is_eq(c, 10)) : U32), start, next(mode, k), errs})
 
@@ -261,28 +262,29 @@ def mode_after(still: Bool, mode: Mode) -> Mode:
     case False{}:
       Mode.inside(mode)
 
-def scanned(+want: U32, +from: U32, at: Array<U32>, count: U32, row: U32, line: U32, start: U32, mode: Mode,
+def scanned(+sep: U32, +want: U32, +from: U32, at: Array<U32>, count: U32, row: U32, line: U32, start: U32, mode: Mode,
   errs: List<&2, E.Err>, s: Scan) -> Split:
   match s:
     case Scan{bs, True{}, _, buf, top}:
       Split{bs, Fields{buf, at, top, count, row, line, start, Mode.inside(mode), errs}}
     case Scan{bs, False{}, c, buf, +top}:
-      Split{bs, byte(c, want, Fields{buf, at, top, count, row, line, start, mode_after(U32.is_eq(top, from), mode),
+      Split{bs, byte(sep, c, want, Fields{buf, at, top, count, row, line, start, mode_after(U32.is_eq(top, from), mode),
         errs})}
 
 # at least one byte: ordinary ones by the fast way, and the one that stops it by the tables
-def step(+c: U32, bs: List<&2, U32>, +want: U32, f: Fields) -> Split:
+def step(+sep: U32, +c: U32, bs: List<&2, U32>, +want: U32, f: Fields) -> Split:
   match f:
     case Fields{buf, at, +top, count, row, line, start, +mode, errs}:
-      scanned(want, top, at, count, row, line, start, mode, errs, scan(bs, plain(mode, c), c, mode, buf, top))
+      scanned(sep, want, top, at, count, row, line, start, mode, errs,
+        scan(bs, plain(mode, sep, c), sep, c, mode, buf, top))
 
 # n is at least the number of bytes; room for them all was made by `reserve`
-def split(n: Nat, +want: U32, s: Split) -> Split:
+def split(n: Nat, +sep: U32, +want: U32, s: Split) -> Split:
   match n s:
     case _ Split{bs, Fields{buf, at, top, count, row, line, start, Dead{}, errs}}:
       Split{bs, Fields{buf, at, top, count, row, line, start, Dead{}, errs}}
     case 1n+p Split{Con{c, t}, f}:
-      split(p, want, step(c, t, want, f))
+      split(p, sep, want, step(sep, c, t, want, f))
     case _ s:
       s
 
@@ -319,17 +321,17 @@ def rest(f: Fields) -> Fields:
       rest.at(top, count, row, line, start, mode, errs, buf, Array.get(U32, at, row))
 
 # the end of the file ends the last line too
-def finish.if(quoted: Bool, idle: Bool, +want: U32, f: Fields) -> Fields:
+def finish.if(quoted: Bool, idle: Bool, +sep: U32, +want: U32, f: Fields) -> Fields:
   match quoted idle f:
     case True{} _ Fields{buf, at, top, count, row, line, +start, mode, errs}:
       fail(E.NeverCloses{}, start, Fields{buf, at, top, count, row, line, start, mode, errs})
     case False{} True{} f:
       f
     case False{} False{} f:
-      byte(10, want, f)
+      byte(sep, 10, want, f)
 
-def finish(+want: U32, f: Fields) -> Fields:
+def finish(+sep: U32, +want: U32, f: Fields) -> Fields:
   match f:
     case Fields{buf, at, top, +count, +row, line, start, +mode, errs}:
-      finish.if(Mode.is_quoted(mode), Bool.and(Mode.is_begin(mode), U32.is_eq(count, row)), want,
-        Fields{buf, at, top, count, row, line, start, mode, errs})
+      finish.if(Mode.is_quoted(mode), Bool.and(Mode.is_begin(mode), U32.is_eq(count, row)), sep,
+        want, Fields{buf, at, top, count, row, line, start, mode, errs})
