@@ -1,0 +1,5 @@
+PassengerId,Survived,Name,Age,Ticket,Fare,Cabin
+1,0,"Silva, João",22,113803,7.25,
+2,1,"Souza, Maria ""Mia""",38,PC 17599,71.2833,C85
+3,1,"Lima, Ana",NA,STON/O2. 3101282,7.925,
+4,1,"São João, Conceição",35,113803,53.1,C123

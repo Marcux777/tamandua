@@ -1,0 +1,11 @@
+name: tamandua
+services:
+  dev:
+    build:
+      context: docker
+      dockerfile: dev.Dockerfile
+    image: tamandua-dev:local
+    container_name: tamandua-dev
+    init: true
+    volumes:
+      - .:/work:z
