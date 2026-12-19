@@ -87,6 +87,18 @@ datas e processamento maior que a memória. O 0.1 também não dá acesso às c�
   na coluna dá resultado infinito; infinitos dos dois sinais são erro.
 - **M3.** O valor sai separado do preenchimento para que a estatística do treino seja usada também no teste.
 
+## Categorias
+
+- **K1.** `categories` devolve os textos distintos de uma coluna `Str`, em ordem de código Unicode, sem os faltantes.
+- **K2.** `most` devolve o texto mais frequente; no empate, o menor na ordem de K1.
+- **K3.** `encode` troca cada texto pela posição dele na lista dada, a partir de 0, numa coluna `Int`. Texto fora da
+  lista vira faltante.
+- **K4.** `one_hot` troca a coluna por uma coluna `Int` de 0 e 1 para cada texto da lista, chamada `coluna=texto`.
+  Faltante, ou texto fora da lista, é 0 em todas.
+- **K5.** Lista vazia, com texto repetido ou com marcador de faltante é erro. `categories`, `most`, `encode` e
+  `one_hot` pedem uma coluna `Str`; `as_text` transforma em `Str` uma coluna `Int`, ou uma sem nenhum valor, que T2
+  fez `Num`. Texto que não é UTF-8 é erro em `categories` e `most`.
+
 ## Gravação de CSV
 
 - **G1.** Faltante vira campo vazio. Texto com separador, aspas, `\r` ou `\n` sai entre aspas.

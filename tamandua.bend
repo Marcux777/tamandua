@@ -10,6 +10,7 @@
 # A value given to a function is written as it would be in a CSV: "18", "-2.5", "S". What `median` gives for one table
 # goes as it is to `fill` for another.
 import Base
+import ./src/category.bend as Category
 import ./src/file.bend as File_
 import ./src/fill.bend as Fill
 import ./src/style.bend as Style
@@ -143,3 +144,25 @@ def mean(+name: String, t: Table()) -> Res(With(String)):
 
 def median(+name: String, t: Table()) -> Res(With(String)):
   Fill.stat(Fill.Median{}, name, t)
+
+# the most frequent text
+def most(name: String, t: Table()) -> Res(With(String)):
+  Category.most(name, t)
+
+# ---- categories ----
+
+# the distinct texts of a column, in order
+def categories(name: String, t: Table()) -> Res(With(List<&2, String>)):
+  Category.categories(name, t)
+
+# each text becomes its place in the list, from 0; one that is not there becomes missing
+def encode(name: String, texts: List<&2, String>, t: Table()) -> Res(Table()):
+  Category.encode(name, texts, t)
+
+# the column gives way to one of 0 and 1 for each text of the list, called name=text
+def one_hot(name: String, texts: List<&2, String>, t: Table()) -> Res(Table()):
+  Category.one_hot(name, texts, t)
+
+# an Int column as text, for numbers that are categories; also a column without any value, which is read as Num
+def as_text(+name: String, t: Table()) -> Res(Table()):
+  Category.as_text(name, t)
