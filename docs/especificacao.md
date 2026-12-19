@@ -1,13 +1,13 @@
-# Especificação do tamandua 0.1
+# Especificação do tamandua 0.2
 
 Tabelas para preparar dados de ML em Bend puro. Esta é a fonte do comportamento esperado; mudou o
 comportamento, muda aqui primeiro. Os testes citam as regras pelo código (T1, C4...).
 
 ## Escopo
 
-O 0.1 lê um CSV, mostra o que leu, escolhe colunas e grava um CSV. Filtro, faltantes, codificação,
-agrupamento e junção vêm depois. Ficam de fora por decisão: SQL, planos lazy, otimizador de consultas,
-datas e processamento maior que a memória. O 0.1 também não dá acesso às células: só se mostra, escolhe e grava.
+Lê um CSV, mostra o que leu, prepara as colunas para um modelo (escolher, filtrar, preencher faltantes, codificar
+categorias), entrega os valores como vetores e grava um CSV. Agrupamento e junção vêm depois. Ficam de fora por
+decisão: SQL, planos lazy, otimizador de consultas, datas e processamento maior que a memória.
 
 ## Tipos de coluna
 
@@ -112,9 +112,10 @@ datas e processamento maior que a memória. O 0.1 também não dá acesso às c�
 ## Gravação de CSV
 
 - **G1.** Faltante vira campo vazio. Texto com separador, aspas, `\r` ou `\n` sai entre aspas.
-- **G2.** Ler o que foi gravado devolve a mesma tabela, nos tipos e nos valores. `Num` sai sempre com ponto ou expoente
-  (`892.0`), e infinito sai como `1e39`. Única exceção: os `F32` fora da
-  faixa de C7 podem mudar até 3 ulps.
+- **G2.** Ler o que foi gravado devolve os mesmos valores. O tipo também é o mesmo se a coluna ainda tem o que o define
+  (T2): uma coluna `Str` em que o filtro só deixou `12` volta `Int`, e o texto `1,5` gravado com vírgula decimal
+  volta `Num`. `Num` sai sempre com ponto ou expoente (`892.0`), e
+  infinito sai como `1e39`. Única exceção: os `F32` fora da faixa de C7 podem mudar até 3 ulps.
 - **G3.** Gravar substitui o arquivo. Se a gravação falha no meio, o conteúdo anterior se perdeu e o novo está
   incompleto; o erro avisa.
 

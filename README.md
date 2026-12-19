@@ -3,7 +3,7 @@
 Tabelas para aprendizado de máquina em [Bend 2](https://github.com/bendlang/bend) puro. O nome é do tamanduá-bandeira,
 o "urso-formigueiro" brasileiro.
 
-Versão 0.1, em desenvolvimento: lê CSV, mostra o que leu, escolhe colunas e grava CSV.
+Versão 0.2, em desenvolvimento: lê CSV, prepara as colunas para um modelo e entrega uma matriz.
 
 ```python
 import Base
@@ -12,27 +12,41 @@ import ./tamandua.bend as T
 def main() -> IO(Unit):
   do IO<Unit>:
     t : T.Table() <- IO.try(T.Table(), T.read_csv("examples/passengers.csv"))
-    t : T.Table() <- T.show(t)
-    t : T.Table() <- IO.pass(T.Table(), T.select(["PassengerId", "Survived"], t))
-    t : T.Table() <- IO.try(T.Table(), T.write_csv("build/submission.csv", t))
-    IO.print("ok")
+    t : T.Table() <- IO.pass(T.Table(), T.filter(T.gt("Fare", "7.5"), t))
+    T.use(String, Unit, T.median("Age", t), t => age =>
+      do IO<Unit>:
+        t : T.Table() <- IO.pass(T.Table(), T.fill("Age", age, t))
+        t : T.Table() <- IO.pass(T.Table(), T.select(["PassengerId", "Age", "Fare", "Cabin"], t))
+        t : T.Table() <- T.show(t)
+        IO.print("ok"))
 ```
 
 ```
-4 rows, 7 columns
-PassengerId  Int  0 missing   1  2  3  4
-Survived     Int  0 missing   0  1  1  1
-Name         Str  0 missing   "Silva, João"  "Souza, Maria "Mia""  "Lima, Ana"  "São João, Conceição"
-Age          Int  1 missing   22  38  null  35
-Ticket       Str  0 missing   "113803"  "PC 17599"  "STON/O2. 3101282"  "113803"
-Fare         Num  0 missing   7.25  71.2833  7.925  53.1
-Cabin        Str  2 missing   null  "C85"  null  "C123"
+3 rows, 4 columns
+PassengerId  Int  0 missing   2  3  4
+Age          Num  0 missing   38.0  36.5  35.0
+Fare         Num  0 missing   71.2833  7.925  53.1
+Cabin        Str  1 missing   "C85"  null  "C123"
 ok
 ```
+
+[examples/features.bend](examples/features.bend) vai de dois arquivos, treino e teste, até a matriz do modelo.
+
+| Para | Funções |
+|---|---|
+| arquivos e terminal | `read_csv`, `write_csv`, `read_as`, `write_as` (outro separador e vírgula decimal), `show` |
+| colunas e linhas | `select`, `drop`, `names`, `rows` |
+| filtro | `filter` com `lt`, `le`, `gt`, `ge`, `eq`, `one_of`, `missing`, `negate`, `both`, `either` |
+| faltantes | `fill`, `mean`, `median`, `most` |
+| categorias | `categories`, `encode`, `one_hot`, `as_text` |
+| vetores | `floats`, `ints`, `matrix`, `put_floats`, `put_ints` |
 
 - **Três tipos de coluna:** `Int`, `Num` (`F32`) e `Str`, todos com valor faltante. O tipo vem de todas as linhas, não
   de uma amostra, e um identificador como `007` continua texto.
 - **Texto vira número na leitura:** cada texto distinto entra uma vez num dicionário e a célula guarda o código.
+- **Estatística separada do preenchimento:** `median` devolve um valor e `fill` o usa, para que o número do treino valha
+  também no teste.
+- **Faltante não é falso:** `Age < 30` não é verdadeiro nem falso para quem não tem idade, e negar não muda isso.
 - **Erro com endereço:** `train.csv: line 17: the row has 4 fields and the header 12`.
 
 O comportamento exato está em [docs/especificacao.md](docs/especificacao.md).
@@ -63,8 +77,15 @@ Python e Polars só aparecem nos testes e nas medições. A biblioteca não depe
 | `num.bend` | o `F32` mais próximo de um decimal |
 | `column.bend` | de campos a uma coluna, com o tipo que cresce com a evidência |
 | `strs.bend` | o dicionário de textos |
-| `table.bend` | a tabela, os tipos e `select` |
+| `table.bend` | a tabela, os tipos e as colunas por nome |
+| `value.bend` | um valor escrito na chamada (`"18"`), como célula de uma coluna |
+| `where.bend` | as condições e o filtro |
+| `limit.bend` | comparar inteiros com um limite decimal, sem arredondar |
+| `fill.bend` | preencher faltantes, média e mediana |
+| `category.bend` | textos como categorias e como números |
+| `matrix.bend` | colunas como vetores e vetores como colunas |
 | `format.bend` | de células a texto e ao CSV gravado |
+| `style.bend` | o separador e o decimal de um arquivo |
 | `show.bend` | o que `show` imprime |
 | `err.bend`, `arr.bend`, `utf8.bend` | erros, vetores que crescem, UTF-8 |
 
@@ -84,9 +105,16 @@ Leitura de 200 mil linhas e 11 colunas (16 MB), melhor de 15, num Ryzen 7 7700 o
 | Polars, 1 thread | 0,036 a 0,048 s | | |
 | Polars, todas as threads | 0,026 a 0,031 s | | |
 
-A leitura usa uma thread. Gravar o mesmo arquivo leva cerca de 1 s: quase tudo está na conversão de `F32` em texto da
+Nessa mesma tabela, filtrar, calcular a média e codificar categorias levam até 4 ms cada, e a mediana, uns 15 ms. A
+leitura usa uma thread. Gravar o mesmo arquivo leva cerca de 1 s: quase tudo está na conversão de `F32` em texto da
 biblioteca base do Bend.
+
+**Cuidado com `+` em listas.** O Bend 2.0.40 decide por tipo, no programa inteiro, o que precisa de contagem de
+referência. Se o seu programa entrega a mesma `List` a duas funções, como `+textos` usado no `encode` do treino e no do
+teste, os bytes do arquivo também passam a ser contados, e ler fica cerca de 40% mais lento (0,15 s para 0,21 s nessa
+tabela). O resultado é o mesmo. Para evitar, escreva a lista como uma função (`def FEATURES() -> List<&2, String>`) ou
+peça `categories` duas vezes. Textos e condições podem ser reutilizados sem custo.
 
 ## Próximos passos
 
-Filtro, preencher faltantes, codificar categorias, agrupar e juntar tabelas.
+Agrupar e juntar tabelas.

@@ -1,0 +1,3 @@
+PassengerId,Name,Age,Ticket,Fare,Cabin
+5,"Reis, Caio",,PC 17599,8.05,
+6,"Melo, Rui",54,349909,NA,E46
