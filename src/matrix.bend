@@ -63,20 +63,32 @@ def matrix.end(op: String, rows: U32, strs: S.Strs, l: Laid) -> T.Res(Out()):
     case Stuck{why}:
       T.refuse(Out(), op ++ ": " ++ why)
 
+# Check before multiplying. An exact power of two needs no spare level (A2).
+def fits(rows: U32, +width: U32) -> Bool:
+  Bool.and(U32.is_ne(width, 0), U32.is_le(rows, U32.div(2147483648, U32.max(width, 1))))
+
+def depth(n: U32) -> Nat:
+  match n:
+    case 0:
+      0n
+    case 1:
+      0n
+    case n:
+      A.depth((n - 1 : U32))
+
 def matrix.fits(fits: Bool, op: String, names: List<&2, String>, +rows: U32, +width: U32, cols: List<&1, T.Col>,
   strs: S.Strs) -> T.Res(Out()):
   match fits:
     case True{}:
       matrix.end(op, rows, strs, lay.cols(names, 0, rows, width,
-        Laid{cols, Array.new(F32, A.depth((rows * width : U32)), 0.0)}))
+        Laid{cols, Array.new(F32, depth((rows * width : U32)), 0.0)}))
     case False{}:
       T.refuse(Out(), op ++ ": too many numbers for one array, which holds up to 2^31")
 
 def out(op: String, names: List<&2, String>, +width: U32, t: T.Table) -> T.Res(Out()):
   match t:
     case T.Table{+rows, cols, strs}:
-      matrix.fits(U32.is_lt(U32.div(rows, 64), U32.div(33554432, U32.max(width, 1))), op, names, rows, width, cols,
-        strs)
+      matrix.fits(fits(rows, width), op, names, rows, width, cols, strs)
 
 # the named columns, row after row
 def matrix.if(none: Bool, names: List<&2, String>, width: U32, t: T.Table) -> T.Res(Out()):
@@ -113,7 +125,7 @@ def ints.in(name: String, +rows: U32, strs: S.Strs, f: T.Around) -> T.Res(Ints()
   match f:
     case T.Around{before, Some{T.Col{found, T.Int{}, cells}}, after}:
       ints.end(rows, before, found, after, strs,
-        same(U32.to_nat(rows), 0, Array.new(U32, A.depth(rows), 0), Array.get(U32, cells, 0)))
+        same(U32.to_nat(rows), 0, Array.new(U32, depth(rows), 0), Array.get(U32, cells, 0)))
     case T.Around{_, Some{T.Col{found, dtype, _}}, _}:
       T.refuse(Ints(), "ints: column " ++ T.quoted(found) ++ " is " ++ T.Dtype.show(dtype) ++ ", not Int")
     case T.Around{_, None{}, _}:
@@ -129,18 +141,21 @@ def ints(+name: String, t: T.Table) -> T.Res(Ints()):
 def bits(x: F32) -> U32:
   N.to_bits(x)
 
+# Array.size requires a regular Bend array (A4). The native runtime itself rejects malformed trees.
 # a column owns an array with room for its rows: one that came with less is not what the caller says it is
-def put.cells(fits: Bool, op: String, name: String, dtype: T.Dtype, cells: Array<U32>, t: T.Table) -> T.Res(T.Table):
-  match fits:
-    case True{}:
+def put.cells(same: Bool, fits: Bool, op: String, name: String, dtype: T.Dtype, cells: Array<U32>, t: T.Table) -> T.Res(T.Table):
+  match same fits:
+    case True{} True{}:
       Done{T.put(name, dtype, cells, t)}
-    case False{}:
+    case True{} False{}:
+      T.refuse(T.Table, op ++ ": column " ++ T.quoted(name) ++ ": the array has too few cells")
+    case False{} _:
       T.refuse(T.Table, op ++ ": column " ++ T.quoted(name) ++ ": the number of values is not the number of rows")
 
 def put.sized(op: String, name: String, dtype: T.Dtype, +n: U32, t: T.Table, r: Array<U32> & U32) -> T.Res(T.Table):
   match t r:
     case T.Table{+rows, cols, strs} Tuple{cells, +room}:
-      put.cells(Bool.and(U32.is_eq(n, rows), U32.is_ge(room, n)), op, name, dtype, cells, T.Table{rows, cols, strs})
+      put.cells(U32.is_eq(n, rows), U32.is_ge(room, n), op, name, dtype, cells, T.Table{rows, cols, strs})
 
 def put_ints(name: String, n: U32, xs: Array<U32>, t: T.Table) -> T.Res(T.Table):
   put.sized("put_ints", name, T.Int{}, n, t, Array.size(U32, xs))

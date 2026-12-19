@@ -95,33 +95,35 @@ def Num.next(n: Num, k: Cls, zero: Bool) -> Num:
     case _ _ _:
       NBad{}
 
-# The value is m * 10^(up + x - down), x being the written exponent, negative if xneg
+# The value is (m + fractional tail) * 10^(up + x - down), with x negative if xneg.
 type Acc is Data:
-  Acc{n: Num, m: U32, up: U32, down: U32, x: U32, neg: Bool, xneg: Bool}
+  Acc{n: Num, m: U32, up: U32, down: U32, x: U32, neg: Bool, xneg: Bool, tail: N.Tail}
 
 def Acc.new() -> Acc:
-  Acc{NStart{}, 0, 0, 0, 0, False{}, False{}}
+  Acc{NStart{}, 0, 0, 0, 0, False{}, False{}, N.Short{}}
 
 # a digit, by the state it leads to; `room` says that m can take one more
 def Acc.digit(n: Num, room: Bool, +d: U32, a: Acc) -> Acc:
   match n room a:
-    case NInt{} True{} Acc{n, m, up, down, x, neg, xneg}:
-      Acc{n, ((m * 10 : U32) + d : U32), up, down, x, neg, xneg}
-    case NInt{} False{} Acc{n, m, up, down, x, neg, xneg}:
-      Acc{n, m, (up + 1 : U32), down, x, neg, xneg}
-    case NFrac{} True{} Acc{n, m, up, down, x, neg, xneg}:
-      Acc{n, ((m * 10 : U32) + d : U32), up, (down + 1 : U32), x, neg, xneg}
-    case NPow{} _ Acc{n, m, up, down, x, neg, xneg}:
-      Acc{n, m, up, down, U32.min(((x * 10 : U32) + d : U32), 9999), neg, xneg}
+    case NInt{} True{} Acc{n, m, up, down, x, neg, xneg, tail}:
+      Acc{n, ((m * 10 : U32) + d : U32), up, down, x, neg, xneg, tail}
+    case NInt{} False{} Acc{n, +m, up, down, x, neg, xneg, tail}:
+      Acc{n, m, (up + 1 : U32), down, x, neg, xneg, N.append(m, d, tail)}
+    case NFrac{} True{} Acc{n, m, up, down, x, neg, xneg, tail}:
+      Acc{n, ((m * 10 : U32) + d : U32), up, (down + 1 : U32), x, neg, xneg, tail}
+    case NFrac{} False{} Acc{n, +m, up, down, x, neg, xneg, tail}:
+      Acc{n, m, up, down, x, neg, xneg, N.append(m, d, tail)}
+    case NPow{} _ Acc{n, m, up, down, x, neg, xneg, tail}:
+      Acc{n, m, up, down, N.exponent(x, d), neg, xneg, tail}
     case _ _ a:
       a
 
 def Acc.minus(n: Num, a: Acc) -> Acc:
   match n a:
-    case NNeg{} Acc{n, m, up, down, x, neg, xneg}:
-      Acc{n, m, up, down, x, True{}, xneg}
-    case NSign{} Acc{n, m, up, down, x, neg, xneg}:
-      Acc{n, m, up, down, x, neg, True{}}
+    case NNeg{} Acc{n, m, up, down, x, neg, xneg, tail}:
+      Acc{n, m, up, down, x, True{}, xneg, tail}
+    case NSign{} Acc{n, m, up, down, x, neg, xneg, tail}:
+      Acc{n, m, up, down, x, neg, True{}, tail}
     case _ a:
       a
 
@@ -136,9 +138,9 @@ def Acc.more(k: Cls, +n: Num, +room: Bool, +c: U32, a: Acc) -> Acc:
 
 def Acc.push(+k: Cls, +c: U32, a: Acc) -> Acc:
   match a:
-    case Acc{n, +m, up, down, x, neg, xneg}:
+    case Acc{n, +m, up, down, x, neg, xneg, tail}:
       +n2 = Num.next(n, k, U32.is_eq(c, 48))
-      Acc.more(k, n2, U32.is_lt(m, 429496729), c, Acc{n2, m, up, down, x, neg, xneg})
+      Acc.more(k, n2, U32.is_lt(m, 429496729), c, Acc{n2, m, up, down, x, neg, xneg, tail})
 
 # ---- reading it ----
 
@@ -147,8 +149,8 @@ type Read is Type:
 
 def number(n: Nat, +dec: U32, +i: U32, a: Acc, r: Array<U32> & U32) -> Read:
   match n a r:
-    case _ Acc{NBad{}, m, up, down, x, neg, xneg} Tuple{bytes, _}:
-      Read{bytes, Acc{NBad{}, m, up, down, x, neg, xneg}}
+    case _ Acc{NBad{}, m, up, down, x, neg, xneg, tail} Tuple{bytes, _}:
+      Read{bytes, Acc{NBad{}, m, up, down, x, neg, xneg, tail}}
     case 0n a Tuple{bytes, _}:
       Read{bytes, a}
     case 1n+p a Tuple{bytes, +c}:
@@ -213,15 +215,15 @@ def int.bits(fits: Bool) -> U32:
 
 def judge(+base: U32, +len: U32, r: Read) -> Field:
   match r:
-    case Read{bytes, Acc{NZero{}, m, up, down, x, neg, xneg}}:
-      Field{bytes, 1, Acc{NZero{}, m, up, down, x, neg, xneg}}
-    case Read{bytes, Acc{NInt{}, +m, +up, down, x, neg, xneg}}:
+    case Read{bytes, Acc{NZero{}, m, up, down, x, neg, xneg, tail}}:
+      Field{bytes, 1, Acc{NZero{}, m, up, down, x, neg, xneg, tail}}
+    case Read{bytes, Acc{NInt{}, +m, +up, down, x, neg, xneg, tail}}:
       Field{bytes, int.bits(Bool.and(U32.is_eq(up, 0), U32.is_lt(m, 2147483648))),
-        Acc{NInt{}, m, up, down, x, neg, xneg}}
-    case Read{bytes, Acc{NFrac{}, m, up, down, x, neg, xneg}}:
-      Field{bytes, 2, Acc{NFrac{}, m, up, down, x, neg, xneg}}
-    case Read{bytes, Acc{NPow{}, m, up, down, x, neg, xneg}}:
-      Field{bytes, 2, Acc{NPow{}, m, up, down, x, neg, xneg}}
+        Acc{NInt{}, m, up, down, x, neg, xneg, tail}}
+    case Read{bytes, Acc{NFrac{}, m, up, down, x, neg, xneg, tail}}:
+      Field{bytes, 2, Acc{NFrac{}, m, up, down, x, neg, xneg, tail}}
+    case Read{bytes, Acc{NPow{}, m, up, down, x, neg, xneg, tail}}:
+      Field{bytes, 2, Acc{NPow{}, m, up, down, x, neg, xneg, tail}}
     case Read{bytes, _}:
       text(bytes, base, len)
 
@@ -250,18 +252,18 @@ def Acc.minus_if(neg: Bool, m: U32) -> U32:
 # the cell of an Int column, for a field of evidence 1
 def Acc.int_cell(a: Acc) -> U32:
   match a:
-    case Acc{n, m, up, down, x, neg, xneg}:
+    case Acc{n, m, up, down, x, neg, xneg, tail}:
       Acc.minus_if(neg, m)
 
-def Acc.num(xneg: Bool, m: U32, +up: U32, +down: U32, +x: U32) -> F32:
+def Acc.num(xneg: Bool, m: U32, up: U32, down: U32, x: U32, tail: N.Tail) -> F32:
   match xneg:
     case True{}:
-      N.decimal(m, up, (down + x : U32))
+      N.decimal(m, U32.to_nat(up), Nat.add(U32.to_nat(down), U32.to_nat(x)), tail)
     case False{}:
-      N.decimal(m, (up + x : U32), down)
+      N.decimal(m, Nat.add(U32.to_nat(up), U32.to_nat(x)), U32.to_nat(down), tail)
 
 # the cell of a Num column, for a field of evidence 1, 2 or 8
 def Acc.num_cell(a: Acc) -> U32:
   match a:
-    case Acc{n, m, up, down, x, neg, xneg}:
-      N.to_bits(N.signed(neg, Acc.num(xneg, m, up, down, x)))
+    case Acc{n, m, up, down, x, neg, xneg, tail}:
+      N.to_bits(N.signed(neg, Acc.num(xneg, m, up, down, x, tail)))

@@ -75,6 +75,7 @@ Python e Polars só aparecem nos testes e nas medições. A biblioteca não depe
 | `lex.bend` | a gramática do CSV: de bytes a campos |
 | `field.bend` | o que um campo diz: faltante, número ou texto |
 | `num.bend` | o `F32` mais próximo de um decimal |
+| `wide.bend` | aritmética inteira para arredondar decimais e médias |
 | `column.bend` | de campos a uma coluna, com o tipo que cresce com a evidência |
 | `strs.bend` | o dicionário de textos |
 | `table.bend` | a tabela, os tipos e as colunas por nome |
@@ -95,8 +96,8 @@ com os tipos certos.
 
 ## Velocidade
 
-Leitura de 200 mil linhas e 11 colunas (16 MB), melhor de 15, num Ryzen 7 7700 ocupado com outros trabalhos
-(19/12/2026):
+As medições abaixo são anteriores à mudança de arredondamento e média. A leitura de 200 mil linhas e 11 colunas
+(16 MB) usou o melhor tempo de 15 execuções num Ryzen 7 7700 ocupado com outros trabalhos em 19/12/2026.
 
 | | Tempo | CPU | Memória |
 |---|---|---|---|

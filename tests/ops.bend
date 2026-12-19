@@ -1,6 +1,7 @@
 # The operations at their edges, and what they refuse. The rules are those of docs/especificacao.md.
 import Base
 import ../tamandua.bend as T
+import ../src/matrix.bend as Matrix
 
 def R() -> Type:
   T.Res(T.Table())
@@ -197,6 +198,13 @@ def main() -> IO(Unit):
     given("a column from an array (A3)", "x\n1\n2\n\n", t => halved(T.floats("x", t)))
     given("in the place of another", "half,x\na,1\nb,2\nc,3\n", t => halved(T.floats("x", t)))
     given("the wrong number of values (A3)", PEOPLE(), t => halved(T.floats("id", t)))
+    given("too few slots (A3)", "x\n1\n2\n3\n", t => T.put_ints("a", 3, [0 : U32*2n], t))
+    given("", "x\n1\n2\n3\n", t => T.put_floats("a", 3, [0.0 : F32*2n], t))
+    given("extra slots (A4)", "x\n1\n2\n3\n", t => T.put_ints("a", 3, [7 : U32*4n], t))
+    IO.print("# capacity at and above 2^31, depth at the limit (A2)")
+    IO.print(U32.show(Bool.to_u32(Matrix.fits(1048576, 2048))) ++ " " ++
+      U32.show(Bool.to_u32(Matrix.fits(1048577, 2048))) ++ " " ++ Nat.show(Matrix.depth(2147483648)))
+    given("invalid fill even without missing values (M1)", "x\n1\n", t => T.fill("x", "oops", t))
     given("drop (S3)", PEOPLE(), t => T.drop(["fare", "id"], t))
     given("", PEOPLE(), t => T.drop(["id", "Id"], t))
     given("", "a,b\n1,2\n", t => T.drop(["a", "b"], t))
@@ -358,11 +366,11 @@ def main() -> IO(Unit):
 #|  answer: 5592406.5
 #|
 #|# a sum that is past every F32 (M2)
-#|  answer: 3.4000002e+38
+#|  answer: 3.4e+38
 #|
 #|  answer: 8.507059e+37
 #|
-#|  answer: 3.4000002e+38
+#|  answer: 3.4e+38
 #|
 #|# the smallest F32 (M2)
 #|  answer: 1.0e-45
@@ -450,6 +458,21 @@ def main() -> IO(Unit):
 #|
 #|# the wrong number of values (A3)
 #|  put_floats: column "half": the number of values is not the number of rows
+#|
+#|# too few slots (A3)
+#|  put_ints: column "a": the array has too few cells
+#|
+#|  put_floats: column "a": the array has too few cells
+#|
+#|# extra slots (A4)
+#|3 rows, 2 columns
+#|x  Int  0 missing   1  2  3
+#|a  Int  0 missing   7  7  7
+#|# capacity at and above 2^31, depth at the limit (A2)
+#|1 0 31
+#|
+#|# invalid fill even without missing values (M1)
+#|  fill: column "x": "oops" is not a number, as the column is
 #|
 #|# drop (S3)
 #|4 rows, 2 columns

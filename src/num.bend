@@ -1,5 +1,11 @@
 # The F32 nearest to a decimal m * 10^(up - down) (docs/especificacao.md, C7).
 import Base
+import ./wide.bend as W
+
+# Keep every exponent that can cancel a decimal point in a field of less than 2^31 bytes.
+# Saturate before multiplication, leaving over 350 places beyond either F32 boundary.
+def exponent(x: U32, d: U32) -> U32:
+  ((U32.min(x, 214748400) * 10 : U32) + d : U32)
 
 # 10^k, exact in F32 up to k = 10
 def pow10(k: Nat, acc: F32) -> F32:
@@ -72,83 +78,57 @@ def tall(+m: U32, +k: U32) -> F32:
   +q = Nat.mul(U32.to_nat(m), pow5(U32.to_nat(k), 1n))
   Div.fit(16n, Nat.is_gt(q, 4294967295n), q, U32.to_f32(U32.shln(1, U32.to_nat(k))))
 
-# ---- far exponents: a few roundings ----
+# ---- extra digits and extreme exponents ----
+# Every positive F32 rounding boundary is an odd integer < 2^25 times 2^e, e >= -150.
+# Even the longest such decimal has at most 113 significant digits (25 log10(2) + 150 log10(5)).
+# Beyond that, a nonzero digit can only break a tie. Leading zeros never use the tail.
+type Tail is Data:
+  Short{}
+  Extra{digits: W.Words, count: U32, sticky: Bool}
 
-def far.go(fuel: Nat, many: Bool, up: Bool, +k: U32, x: F32) -> F32:
-  match fuel many up:
-    case 1n+p True{} True{}:
-      far.go(p, U32.is_gt((k - 10 : U32), 10), True{}, (k - 10 : U32), (x * 10000000000.0 : F32))
-    case 1n+p True{} False{}:
-      far.go(p, U32.is_gt((k - 10 : U32), 10), False{}, (k - 10 : U32), (x / 10000000000.0 : F32))
-    case _ _ True{}:
-      (x * pow10(U32.to_nat(k), 1.0) : F32)
-    case _ _ False{}:
-      (x / pow10(U32.to_nat(k), 1.0) : F32)
+def append(m: U32, +d: U32, t: Tail) -> Tail:
+  match t:
+    case Short{}:
+      Extra{W.mul(W.of(m), 10n, U32.to_nat(d)), 1, False{}}
+    case Extra{a, 114, sticky}:
+      Extra{a, 114, Bool.or(sticky, U32.is_ne(d, 0))}
+    case Extra{a, n, sticky}:
+      Extra{W.mul(a, 10n, U32.to_nat(d)), U32.inc(n), sticky}
 
-def far(up: Bool, m: U32, +k: U32) -> F32:
-  far.go(10n, U32.is_gt(k, 10), up, k, U32.to_f32(m))
+def ten(n: Nat) -> Nat:
+  match n:
+    case 0n:
+      1n
+    case 1n+p:
+      Nat.mul(10n, ten(p))
 
-# ---- the choice ----
+# Division in chunks of nine decimal places keeps each divisor below 2^30.
+def down(n: Nat, +left: U32, sticky: Bool, r: W.Division) -> U32:
+  match n r:
+    case 0n r:
+      W.quotient(r, sticky)
+    case 1n+p W.Division{q, rem}:
+      +k = U32.min(left, 9)
+      down(p, (left - k : U32), Bool.or(sticky, Nat.is_ne(rem, 0n)), W.divide(q, ten(U32.to_nat(k))))
 
-def pick(exact: Bool, near: Bool, up: Bool, +m: U32, +k: U32) -> F32:
-  match exact near up:
-    case True{} _ up:
-      short(up, m, k)
-    case False{} True{} True{}:
-      tall(m, k)
-    case False{} True{} False{}:
-      long(m, k)
-    case False{} False{} up:
-      far(up, m, k)
+def up(n: Nat, a: W.Words) -> W.Words:
+  match n:
+    case 0n:
+      a
+    case 1n+p:
+      up(p, W.mul(a, 10n, 0n))
 
-def near(up: Bool, +k: U32) -> Bool:
-  match up:
+def scale(positive: Bool, +u: Nat, +d: Nat, a: W.Words, sticky: Bool) -> U32:
+  match positive:
     case True{}:
-      U32.is_le(k, 6)
+      W.rounded(up(Nat.sub(u, d), a), 0, sticky)
     case False{}:
-      U32.is_le(k, 15)
+      +k = U32.from_nat(Nat.sub(d, u))
+      down(U32.to_nat(U32.div((k + 8 : U32), 9)), k, sticky, W.Division{a, 0n})
 
-def direct(+up: Bool, +m: U32, +k: U32) -> F32:
-  pick(Bool.or(U32.is_eq(k, 0), Bool.and(U32.is_le(m, 16777216), U32.is_le(k, 10))), near(up, k), up, m, k)
-
-# m / 10^k with the zeros that end m cancelled, so that 595047070e-16 is as near as 59504707e-15
-def trim(fuel: Nat, zero: Bool, +m: U32, +k: U32) -> F32:
-  match fuel zero:
-    case 1n+p True{}:
-      +n = U32.div(m, 10)
-      trim(p, U32.is_eq(U32.mod(n, 10), 0), n, (k - 1 : U32))
-    case _ _:
-      direct(False{}, m, k)
-
-def trim.if(far: Bool, +m: U32, +k: U32) -> F32:
-  match far:
-    case True{}:
-      trim(9n, U32.is_eq(U32.mod(m, 10), 0), m, k)
-    case False{}:
-      direct(False{}, m, k)
-
-# zero first: 0e99 is 0, not the 0 * inf of the far path
-def decimal.down(+m: U32, +k: U32) -> F32:
-  trim.if(U32.is_gt(k, 15), m, k)
-
-def decimal.go(zero: Bool, up_ge: Bool, +m: U32, +up: U32, +down: U32) -> F32:
-  match zero up_ge:
-    case True{} _:
-      0.0
-    case False{} True{}:
-      direct(True{}, m, U32.min((up - down : U32), 99))
-    case False{} False{}:
-      decimal.down(m, U32.min((down - up : U32), 99))
-
-def decimal(+m: U32, +up: U32, +down: U32) -> F32:
-  decimal.go(U32.is_eq(m, 0), U32.is_ge(up, down), m, up, down)
-
-def signed(neg: Bool, x: F32) -> F32:
-  match neg:
-    case True{}:
-      F32.neg(x)
-    case False{}:
-      x
+def wide(+u: Nat, d: Nat, a: W.Words, n: U32, sticky: Bool) -> U32:
+  +places = Nat.add(d, U32.to_nat(n))
+  scale(Nat.is_ge(u, places), u, places, W.shift(a, 150), sticky)
 
 # F32 and its 32 bits: a column keeps every type in one kind of array
 def to_bits(x: F32) -> U32:
@@ -160,6 +140,57 @@ def of_bits(x: U32) -> F32:
   match x:
     case U32{w}:
       F32{w}
+
+def simple(exact: Bool, positive: Bool, m: U32, k: U32) -> F32:
+  match exact positive:
+    case True{} pos:
+      short(pos, m, k)
+    case False{} True{}:
+      tall(m, k)
+    case False{} False{}:
+      long(m, k)
+
+def choose(near: Bool, +positive: Bool, +m: U32, +k: U32) -> U32:
+  match near positive:
+    case True{} pos:
+      to_bits(simple(Bool.or(U32.is_eq(k, 0), Bool.and(U32.is_le(m, 16777216), U32.is_le(k, 10))), pos, m, k))
+    case False{} True{}:
+      wide(U32.to_nat(k), 0n, W.of(m), 0, False{})
+    case False{} False{}:
+      wide(0n, U32.to_nat(k), W.of(m), 0, False{})
+
+def fast(positive: Bool, +u: U32, +d: U32, +m: U32) -> U32:
+  match positive:
+    case True{}:
+      choose(U32.is_le(u, 6), True{}, m, u)
+    case False{}:
+      choose(U32.is_le(d, 15), False{}, m, d)
+
+# The leading integer m has at most ten digits, so these bounds apply before counting extra digits.
+def convert(large: Bool, tiny: Bool, +u: Nat, +d: Nat, +m: U32, t: Tail) -> U32:
+  match large tiny t:
+    case True{} _ _:
+      2139095040
+    case _ True{} _:
+      0
+    case _ _ Extra{a, n, sticky}:
+      wide(u, d, a, n, sticky)
+    case _ _ Short{}:
+      fast(Nat.is_ge(u, d), U32.from_nat(Nat.sub(u, d)), U32.from_nat(Nat.sub(d, u)), m)
+
+def decimal(m: U32, +u: Nat, +d: Nat, t: Tail) -> F32:
+  match m:
+    case 0:
+      0.0
+    case m:
+      of_bits(convert(Nat.is_gt(u, Nat.add(d, 38n)), Nat.is_gt(d, Nat.add(u, 55n)), u, d, m, t))
+
+def signed(neg: Bool, x: F32) -> F32:
+  match neg:
+    case True{}:
+      F32.neg(x)
+    case False{}:
+      x
 
 # the F32 of an integer in two's complement
 def of_int.if(neg: Bool, +x: U32) -> F32:

@@ -69,6 +69,8 @@ def main() -> IO(Unit):
     given("a return between two quotes (C2)", "a\n\"x\"\r\"y\"\n")
     given("an empty file", "")
     given("a repeated name (C1)", "a,b,a\n1,2,3\n")
+    given("multiline header after blanks (C8)", "\n\r\n\"a\nb\",\"a\nb\"\n")
+    given_bytes("invalid name after blanks (C8)", [10, 10, 255, 10])
     given("a short row (C4, C8)", "a,b,c\n1,2,3\n\"x\ny\",2,3\n1,2\n")
     given("a long row (C4)", "a,b\n1,2\n1,2,3\n")
     given("text after a quote (C2)", "a,b\n\"x\"y,2\n")
@@ -152,17 +154,21 @@ def main() -> IO(Unit):
 #|1 rows, 1 columns
 #|a  Int  0 missing   1
 #|# a name in Latin-1 (C1)
-#|  build/case.csv: a column name is not UTF-8
+#|  build/case.csv: line 1: a column name is not UTF-8
 #|# a surrogate in a name (C1)
-#|  build/case.csv: a column name is not UTF-8
+#|  build/case.csv: line 1: a column name is not UTF-8
 #|# a name past U+10FFFF (C1)
-#|  build/case.csv: a column name is not UTF-8
+#|  build/case.csv: line 1: a column name is not UTF-8
 #|# a return between two quotes (C2)
 #|  build/case.csv: line 2: text after a closing quote
 #|# an empty file
 #|  build/case.csv: no header line
 #|# a repeated name (C1)
-#|  build/case.csv: two columns have the same name
+#|  build/case.csv: line 1: two columns have the same name
+#|# multiline header after blanks (C8)
+#|  build/case.csv: line 3: two columns have the same name
+#|# invalid name after blanks (C8)
+#|  build/case.csv: line 3: a column name is not UTF-8
 #|# a short row (C4, C8)
 #|  build/case.csv: line 5: the row has 2 fields and the header 3
 #|# a long row (C4)

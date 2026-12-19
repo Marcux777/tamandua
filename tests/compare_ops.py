@@ -1,6 +1,6 @@
 """Random sequences of operations applied by tamandua and by an independent model written from docs/especificacao.md.
 
-Compared: the type of every column, every value (an F32 bit by bit, but for means, which have a tolerance), the order of
+Compared: the type of every column, every value (an F32 bit by bit), the order of
 rows and columns, and which requests are refused.
 """
 import csv, io, math, os, random, re, subprocess, sys, tempfile
@@ -32,10 +32,10 @@ def f32(x):
 
 
 class Table:
-    """cols: [name, kind, values]; a missing value is None; `loose` names the columns a mean went through."""
+    """cols: [name, kind, values]; a missing value is None."""
 
     def __init__(self, cols):
-        self.cols, self.conds, self.loose = cols, [], set()
+        self.cols, self.conds = cols, []
 
     def find(self, name):
         for c in self.cols:
@@ -97,9 +97,12 @@ class Table:
 
     def fill(self, name, written):
         c = self.find(name)
-        if c[1] == "Int" and NUM.match(written) and not INT.match(written):
+        promote = c[1] == "Int" and NUM.match(written) and not INT.match(written)
+        v = self.value("Num" if promote else c[1], written)
+        if None not in c[2]:
+            return
+        if promote:
             c[1], c[2] = "Num", self.as_f32(name)
-        v = self.value(c[1], written)
         c[2] = [v if x is None else x for x in c[2]]
 
     def do(self, op, name, value):
@@ -139,8 +142,9 @@ class Table:
             if not vs or (op == "mean" and -math.inf in vs and math.inf in vs):
                 raise Refused("no values")
             if op == "mean":
-                m = sum(vs) if math.inf in vs or -math.inf in vs else float(sum(map(Fraction, vs)) / len(vs))
-                self.loose.add(name)
+                m = sum(vs) if math.inf in vs or -math.inf in vs else nearest(sum(map(Fraction, vs)) / len(vs))
+                if None not in c[2]:
+                    return
                 c[1], c[2] = "Num", [m if v is None else v for v in self.as_f32(name)]
             else:
                 a, b = vs[(len(vs) - 1) // 2], vs[len(vs) // 2]
@@ -150,6 +154,8 @@ class Table:
                         raise Refused("infinities")
                 else:
                     m = (Fraction(a) + Fraction(b)) / 2
+                    if None not in c[2]:
+                        return
                     if c[1] == "Int" and m.denominator > 1:
                         c[1], c[2] = "Num", self.as_f32(name)
                     m = int(m) if c[1] == "Int" else nearest(m)
@@ -213,8 +219,7 @@ HUGE = ["3e38", "-3e38", "3.4e38", "2e38", "-1e38", "1", ""]
 
 
 def make_huge(rng, n):
-    """Values whose sum is past every F32, and infinities. They are outside C7's exact range, so they are compared with a
-    tolerance, and only after one mean or median."""
+    """Finite sums outside F32 range and both signs of infinity."""
     some = HUGE + rng.choice([[], [], ["1e39"], ["-1e39"], ["1e39", "-1e39"]])
     return [rng.choice(some) for _ in range(n)]
 
@@ -290,7 +295,7 @@ def make_request(rng, t):
     return [(op, rng.choice(["m", names[-1]]), "|".join(name("Int", "Num") for _ in range(rng.randint(1, 3))))]
 
 
-def check(seed, t, path, sep, dec, shown, src, huge):
+def check(seed, t, path, sep, dec, shown, src):
     kinds = [l.split("  ") for l in shown.split("\n")[1:] if l]
     rows = [r or [""] for r in csv.reader(io.StringIO(open(path, encoding="utf-8", newline="").read(), newline=""), delimiter=sep, strict=True)]
     if rows[0] != [c[0] for c in t.cols]:
@@ -301,7 +306,6 @@ def check(seed, t, path, sep, dec, shown, src, huge):
     if got != [c[1] for c in t.cols]:
         fail(seed, f"types {got} instead of {[c[1] for c in t.cols]}", src)
     for j, (name, k, vs) in enumerate(t.cols):
-        scale = max([abs(v) for v in vs if v is not None and abs(v) != math.inf], default=0) if k != "Str" else 0
         for i, v in enumerate(vs):
             g = rows[i + 1][j]
             if v is None: ok = g == ""
@@ -309,7 +313,7 @@ def check(seed, t, path, sep, dec, shown, src, huge):
             elif k == "Int": ok = g != "" and int(g) == v
             else:
                 x = nearest(Fraction(g.replace(dec, "."))) if g and (dec == "." or "." not in g) else math.nan
-                ok = f32_bits(x + 0.0) == f32_bits(v + 0.0) if name not in t.loose else x == v or abs(x - v) <= 3e-7 * abs(v) + 8e-15 * len(vs) * scale + huge * 1e-6 * scale
+                ok = f32_bits(x + 0.0) == f32_bits(v + 0.0)
             if not ok:
                 fail(seed, f"column {name} ({k}) row {i}: {g!r} instead of {v!r}", src)
 
@@ -318,6 +322,24 @@ def main():
     tmp = tempfile.mkdtemp(prefix="tamandua-")
     src, dst = os.path.join(tmp, "in.csv"), os.path.join(tmp, "out.csv")
     done, refused, seen = 0, 0, {}
+    # Regressions use the same read, operation, write path as the random sequences.
+    for data, ops, expected in [
+        ("1.0\n1.0000001", ["eq", "x", "1.0000000596046448", "keep", "-", "-"], ["1.0000001"]),
+        ("16777217\n16777218", ["fill", "x", "1.5"], ["16777217", "16777218"]),
+        ("3.4028234e38\nNA", ["mean", "x", "-"], ["3.4028235e+38"] * 2),
+        ("3.4028234e38\nNA", ["median", "x", "-"], ["3.4028235e+38"] * 2),
+        ("3.4e38\n3.4e38\n-3.4e38\n-3.4e38\n1e-38\nNA", ["mean", "x", "-"], None),
+    ]:
+        with open(src, "w") as stream:
+            stream.write("x\n" + data + "\n")
+        subprocess.run([BIN, src, dst, ",", "."] + ops, check=True, capture_output=True)
+        with open(dst) as stream:
+            got = stream.read().splitlines()[1:]
+        if expected is None:
+            if nearest(Fraction(got[-1])) != nearest(Fraction(nearest(Fraction("1e-38"))) / 5):
+                fail("M2", f"lost residual: {got}", src)
+        elif got != expected:
+            fail("regression", f"{ops}: {got} instead of {expected}", src)
     for seed in range(RUNS):
         rng = random.Random(seed)
         sep, dec = rng.choice([(",", "."), (",", "."), (";", ","), ("\t", "."), ("|", ",")])
@@ -337,9 +359,6 @@ def main():
         why, ops = None, []
         for _ in range(1 if huge else rng.randint(1, 5)):
             for op in [] if why else [(rng.choice(["mean", "median"]), "c0", "-")] if huge else make_request(rng, t):
-                # what is done with the last digit of a mean is not compared
-                if t.loose and op[0] not in ("select", "drop"):
-                    break
                 ops.append(op)
                 seen[op[0]] = seen.get(op[0], 0) + 1
                 try:
@@ -349,8 +368,6 @@ def main():
                     # a condition is only looked at when something is filtered by it
                     ops += [("keep", "-", "-")] * (op[0] in CONDS)
                     break
-        if huge:
-            t.loose = {"c0"}
         p = subprocess.run([BIN, src, dst, sep, dec] + [x for op in ops for x in op], capture_output=True, text=True)
         told = f"{src} {sep!r} {dec!r} {' '.join(repr(x) for op in ops for x in op)}"
         if why is not None:
@@ -364,7 +381,7 @@ def main():
             if p.returncode:
                 fail(seed, f"refused: {p.stderr}{told}", src)
             try:
-                check(seed, t, dst, sep, dec, p.stdout, src, huge)
+                check(seed, t, dst, sep, dec, p.stdout, src)
             except SystemExit as e:
                 sys.exit(f"{e}\n{told}")
             done += 1

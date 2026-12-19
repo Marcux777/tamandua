@@ -37,19 +37,6 @@ def nearest(fr):
     return -v if fr < 0 else v
 
 
-def exact(s):
-    """Does C7 promise the nearest F32 for this text?"""
-    mant, _, e = s.lower().lstrip("-").partition("e")
-    whole, _, frac = mant.partition(".")
-    digits = (whole + frac).lstrip("0")
-    k = int(e or 0) - len(frac)
-    sig = digits.rstrip("0")
-    k += len(digits) - len(sig)
-    if not sig:
-        return True
-    return len(sig) <= 9 and -15 <= k <= 6
-
-
 def kind(fields):
     fs = [f for f in fields if f not in MISSING]
     if any(not NUM.match(f) for f in fs):
@@ -65,14 +52,6 @@ def value(k, f):
     if f in MISSING:
         return None
     return int(f) if k == "Int" else f
-
-
-def ulps(a, b):
-    if a == b:
-        return 0
-    if math.isinf(a) or math.isinf(b) or (a < 0) != (b < 0):
-        return 1 << 30
-    return abs(f32_bits(abs(a)) - f32_bits(abs(b)))
 
 
 def number(rng):
@@ -164,7 +143,7 @@ def fail(seed, why, src):
     sys.exit(f"seed {seed}: {why}\nfile kept at {src}")
 
 
-def check_written(seed, path, src, names, data, kinds, worst, slack=1):
+def check_written(seed, path, src, names, data, kinds):
     raw = open(path, encoding="utf-8", newline="").read()
     rows = list(csv.reader(io.StringIO(raw, newline=""), strict=True))
     rows = [r if r else [""] for r in rows]
@@ -183,11 +162,9 @@ def check_written(seed, path, src, names, data, kinds, worst, slack=1):
             elif kinds[c] == "Int":
                 ok = got != "" and int(got) == int(f)
             else:
-                want = nearest(Fraction(f)) if abs(Fraction(f)) < 10**70 else math.copysign(math.inf, float(f))
+                want = nearest(Fraction(f))
                 have = nearest(Fraction(got)) if got else math.nan
-                d = ulps(want, have) if got else 1 << 30
-                ok = d == 0 if exact(f) else d <= 4 * slack
-                worst[0] = max(worst[0], d)
+                ok = have == want
             if not ok:
                 fail(seed, f"column {c} ({kinds[c]}) row {r}: {f!r} became {got!r}", src)
     return raw
@@ -196,7 +173,29 @@ def check_written(seed, path, src, names, data, kinds, worst, slack=1):
 def main():
     tmp = tempfile.mkdtemp(prefix="tamandua-")
     src, dst, dst2 = (os.path.join(tmp, f) for f in ("in.csv", "out.csv", "out2.csv"))
-    worst, cells, seen = [0], 0, {"Int": 0, "Num": 0, "Str": 0}
+    cells, seen = 0, {"Int": 0, "Num": 0, "Str": 0}
+    # C7/G2: both sides of a tie, subnormals, overflow and the same column with a large integer.
+    edge = ["1.000000059604644775390625", "1.0000000596046448", "1.000000178813934326171875",
+            "1.000000059604644775390625" + "0" * 140 + "1", "5000000257", "-5000000257",
+            "3.4028234e38", "-3.4028235e38", "1.0", "1e-45", "1e-50", "1e39"]
+    for power in (149, 150):
+        edge += [f"{5**power + delta}e-{power}" for delta in (-1, 0, 1)]
+    edge += [str(2**128 - 2**103 + delta) for delta in (-1, 0, 1)]
+    # Check both sides of an exact halfway value in every finite binary exponent.
+    for exponent in range(255):
+        m = 1 if exponent == 0 else (1 << 23) + (exponent % 2)
+        power = max(exponent, 1) - 151
+        midpoint = (2*m + 1) * 2**max(power, 0) * 5**max(-power, 0)
+        edge.extend(f"{midpoint*10 + side}e-{max(-power, 0)+1}" for side in (-1, 0, 1))
+    balanced = ["0." + "0"*9999 + "1e10000", "1" + "0"*10000 + "e-10000"]
+    for values, expected in [(edge, edge), (balanced, ["1.0", "1.0"])]:
+        with open(src, "w") as stream:
+            stream.write("x\n" + "\n".join(values) + "\n")
+        for source, target in [(src, dst), (dst, dst2)]:
+            code, _, err = run(source, target)
+            if code:
+                fail("C7", err, src)
+            check_written("C7", target, src, ["x"], [expected], ["Num"])
     for seed in range(RUNS):
         rng = random.Random(seed)
         raw, names, data = make(rng, seed % 10 == 9)
@@ -210,22 +209,19 @@ def main():
         want = [(k, str(sum(f in MISSING for f in c))) for k, c in zip(kinds, data)]
         if got != want:
             fail(seed, f"types and missing {got} instead of {want}", src)
-        first = check_written(seed, dst, src, names, data, kinds, worst)
+        first = check_written(seed, dst, src, names, data, kinds)
         code, out2, err = run(dst, dst2)
         if code:
             fail(seed, f"what was written is refused: {err}", src)
-        # the numbers outside C7's exact range are the only ones that may move
-        far = {c for c, (k, col) in enumerate(zip(kinds, data)) if k == "Num" and any(f not in MISSING and not exact(f) for f in col)}
-        again = check_written(seed, dst2, src, names, data, kinds, [0], slack=2)
-        a, b = (list(csv.reader(io.StringIO(t, newline=""))) for t in (first, again))
-        if [[f for c, f in enumerate(r) if c not in far] for r in a] != [[f for c, f in enumerate(r) if c not in far] for r in b]:
+        again = check_written(seed, dst2, src, names, data, kinds)
+        if first != again:
             fail(seed, "reading what was written gives another table", src)
         if re.findall(r"  (Int|Num|Str)  (\d+) missing ", out2) != want:
             fail(seed, "reading what was written gives other types", src)
         cells += len(data) * len(data[0])
         for k in kinds:
             seen[k] += 1
-    print(f"{RUNS} files, {cells} cells, columns {seen}: equal; farthest number outside C7's exact range: {worst[0]} ulp")
+    print(f"{RUNS} files, {cells} cells, columns {seen}: equal")
 
 
 if __name__ == "__main__":

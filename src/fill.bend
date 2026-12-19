@@ -6,6 +6,7 @@ import ./num.bend as N
 import ./strs.bend as S
 import ./table.bend as T
 import ./value.bend as V
+import ./wide.bend as W
 
 # ---- fill ----
 
@@ -28,12 +29,24 @@ def fill.cells(n: Nat, +i: U32, +dtype: T.Dtype, +with: U32, r: Array<U32> & U32
 # the column in the type it will have
 type Typed is Type:
   Typed{dtype: T.Dtype, cells: Array<U32>}
+  Complete{cells: Array<U32>}
 
-# a value with decimals makes an Int column Num (M1)
+# Only promote when a decimal is actually inserted. Stop looking at the first missing cell.
+def promote(n: Nat, +i: U32, +rows: U32, r: Array<U32> & U32) -> Typed:
+  match n r:
+    case 0n Tuple{cells, _}:
+      Complete{cells}
+    case _ Tuple{cells, 2147483648}:
+      Typed{T.Num{}, C.recast(U32.to_nat(rows), 0, T.Num{}, Array.get(U32, cells, 0))}
+    case 1n+p Tuple{cells, _}:
+      +j = U32.inc(i)
+      promote(p, j, rows, Array.get(U32, cells, j))
+
+# The value has already been parsed as Num, even if there is nothing to fill.
 def typed(dtype: T.Dtype, v: V.Value, +rows: U32, cells: Array<U32>) -> Typed:
   match dtype v:
     case T.Int{} V.Num{_}:
-      Typed{T.Num{}, C.recast(U32.to_nat(rows), 0, T.Num{}, Array.get(U32, cells, 0))}
+      promote(U32.to_nat(rows), 0, rows, Array.get(U32, cells, 0))
     case dtype _:
       Typed{dtype, cells}
 
@@ -49,6 +62,8 @@ def fill.end(name: String, +rows: U32, +dtype: T.Dtype, cells: Array<U32>, befor
 def fill.typed(name: String, written: String, rows: U32, strs: S.Strs, before: List<&1, T.Col>,
   after: List<&1, T.Col>, r: Typed) -> T.Res(T.Table):
   match r:
+    case Complete{cells}:
+      Done{T.Table{rows, T.unfocus(before, [T.Col{name, T.Int{}, cells}], after), strs}}
     case Typed{+dtype, cells}:
       fill.end(name, rows, dtype, cells, before, after, V.cell(dtype, written, strs))
 
@@ -67,45 +82,46 @@ def fill(+name: String, written: String, t: T.Table) -> T.Res(T.Table):
 
 # ---- the mean ----
 
-# Neumaier's sum: `lost` gathers what each addition rounds away
+# Accumulate each sign separately in units of 2^-150. A subnormal fraction
+# weighs two units per bit of its significand, a normal one weighs 2^exponent.
 type Sum is Type:
-  Sum{cells: Array<U32>, sum: F32, lost: F32, n: U32}
+  Sum{pos: W.Words, neg: W.Words, n: U32, infinities: U32}
 
-def sum.lost(big: Bool, +a: F32, +b: F32, +s: F32) -> F32:
-  match big:
+def magnitude(dtype: T.Dtype, negative: Bool, +x: U32, +e: U32) -> W.Words:
+  match dtype negative e:
+    case T.Num{} _ 0:
+      W.shift(W.of(U32.and(x, 8388607)), 1)
+    case T.Num{} _ power:
+      W.shift(W.of(U32.or(8388608, U32.and(x, 8388607))), power)
+    case _ True{} _:
+      W.shift(W.of((0 - x : U32)), 150)
+    case _ False{} _:
+      W.shift(W.of(x), 150)
+
+def sum.add(infinite: Bool, negative: Bool, v: W.Words, s: Sum) -> Sum:
+  match infinite negative s:
+    case True{} sign Sum{pos, neg, n, flags}:
+      Sum{pos, neg, U32.inc(n), U32.or(flags, U32.inc(Bool.to_u32(sign)))}
+    case False{} True{} Sum{pos, neg, n, flags}:
+      Sum{pos, W.add(neg, v, 0), U32.inc(n), flags}
+    case False{} False{} Sum{pos, neg, n, flags}:
+      Sum{W.add(pos, v, 0), neg, U32.inc(n), flags}
+
+def sum.infinite(dtype: T.Dtype, e: U32) -> Bool:
+  match dtype:
+    case T.Num{}:
+      U32.is_eq(e, 255)
+    case _:
+      False{}
+
+def sum.value(missing: Bool, +dtype: T.Dtype, +x: U32, s: Sum) -> Sum:
+  match missing:
     case True{}:
-      ((a - s : F32) + b : F32)
+      s
     case False{}:
-      ((b - s : F32) + a : F32)
-
-def sum.add(+x: F32, s: Sum) -> Sum:
-  match s:
-    case Sum{cells, +sum, lost, n}:
-      +t = (sum + x : F32)
-      Sum{cells, t, (lost + sum.lost(F32.is_ge(F32.abs(sum), F32.abs(x)), sum, x, t) : F32), n}
-
-# an integer above 2^24 would lose digits as one F32, and as two, its low 16 bits and the rest, it does not
-def sum.value(missing: Bool, dtype: T.Dtype, +x: U32, scale: F32, s: Sum) -> Sum:
-  match missing dtype:
-    case True{} _:
-      s
-    case False{} T.Num{}:
-      sum.add((N.of_bits(x) * scale : F32), s)
-    case False{} _:
-      +low = U32.and(x, 65535)
-      sum.add(N.of_int(low), sum.add(N.of_int((x - low : U32)), s))
-
-def sum.cell(+dtype: T.Dtype, scale: F32, sum: F32, lost: F32, n: U32, r: Array<U32> & U32) -> Sum:
-  (cells, +x) = r
-  +gone = T.Dtype.is_missing(dtype, x)
-  sum.value(gone, dtype, x, scale, Sum{cells, sum, lost, (n + Bool.to_u32(Bool.not(gone)) : U32)})
-
-def sum(k: Nat, +i: U32, +dtype: T.Dtype, +scale: F32, s: Sum) -> Sum:
-  match k s:
-    case 0n s:
-      s
-    case 1n+p Sum{cells, sum_, lost, n}:
-      sum(p, U32.inc(i), dtype, scale, sum.cell(dtype, scale, sum_, lost, n, Array.get(U32, cells, i)))
+      +neg = U32.is_ge(x, 2147483648)
+      +e = U32.and(U32.shrn(x, 23n), 255)
+      sum.add(sum.infinite(dtype, e), neg, magnitude(dtype, neg, x, e), s)
 
 # a statistic, written, and the cells back
 type Stat is Type:
@@ -125,38 +141,29 @@ def number(+x: U32) -> Maybe<&2, String>:
 def finite(x: F32) -> Bool:
   F32.is_lt(F32.abs(x), N.of_bits(2139095040))
 
-# an infinite sum has nothing to be corrected, and what it lost is not a number
-def sum.whole(fits: Bool, sum: F32, lost: F32) -> F32:
-  match fits:
-    case True{}:
-      (sum + lost : F32)
-    case False{}:
-      sum
-
-def mean.end(scale: F32, s: Sum) -> Stat:
+def mean.end(cells: Array<U32>, s: Sum) -> Stat:
   match s:
-    case Sum{cells, _, _, 0}:
+    case Sum{_, _, 0, _}:
       Stat{cells, None{}}
-    case Sum{cells, +sum, lost, n}:
-      Stat{cells, number(N.to_bits(((sum.whole(finite(sum), sum, lost) / U32.to_f32(n) : F32) / scale : F32)))}
+    case Sum{_, _, _, 3}:
+      Stat{cells, None{}}
+    case Sum{_, _, _, 1}:
+      Stat{cells, number(2139095040)}
+    case Sum{_, _, _, 2}:
+      Stat{cells, number(4286578688)}
+    case Sum{+pos, +neg, n, _}:
+      Stat{cells, number(W.mean(W.less(pos, neg, False{}), pos, neg, n))}
 
-# A sum past every F32 is done again with each value divided by 2^32, more than there are rows: it only gets there again
-# if an infinity is in the column.
-def mean.again(fits: Bool, +rows: U32, +dtype: T.Dtype, s: Sum) -> Stat:
-  match fits s:
-    case True{} s:
-      mean.end(1.0, s)
-    case False{} Sum{cells, _, _, _}:
-      +scale = (1.0 / 4294967296.0 : F32)
-      mean.end(scale, sum(U32.to_nat(rows), 0, dtype, scale, Sum{cells, 0.0, 0.0, 0}))
+def sum(k: Nat, +i: U32, +dtype: T.Dtype, s: Sum, r: Array<U32> & U32) -> Stat:
+  match k r:
+    case 0n Tuple{cells, _}:
+      mean.end(cells, s)
+    case 1n+p Tuple{cells, +x}:
+      +j = U32.inc(i)
+      sum(p, j, dtype, sum.value(T.Dtype.is_missing(dtype, x), dtype, x, s), Array.get(U32, cells, j))
 
-def mean.first(rows: U32, dtype: T.Dtype, s: Sum) -> Stat:
-  match s:
-    case Sum{cells, +sum, +lost, n}:
-      mean.again(finite((sum + lost : F32)), rows, dtype, Sum{cells, sum, lost, n})
-
-def mean(+rows: U32, +dtype: T.Dtype, cells: Array<U32>) -> Stat:
-  mean.first(rows, dtype, sum(U32.to_nat(rows), 0, dtype, 1.0, Sum{cells, 0.0, 0.0, 0}))
+def mean(rows: U32, dtype: T.Dtype, cells: Array<U32>) -> Stat:
+  sum(U32.to_nat(rows), 0, dtype, Sum{W.WEnd{}, W.WEnd{}, 0, 0}, Array.get(U32, cells, 0))
 
 # ---- the median ----
 

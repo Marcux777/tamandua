@@ -205,6 +205,14 @@ def after_row(header: Bool, mode: Mode) -> Mode:
     case False{}:
       mode
 
+# Keep the first physical line of the header until its names have been checked.
+def next_start(want: U32, start: U32, line: U32) -> U32:
+  match want:
+    case 0:
+      start
+    case _:
+      line
+
 def end_field(bad: Bool, last: Bool, +want: U32, f: Fields) -> Fields:
   match bad last f:
     case False{} False{} Fields{buf, at, +top, +count, row, line, start, mode, errs}:
@@ -212,7 +220,8 @@ def end_field(bad: Bool, last: Bool, +want: U32, f: Fields) -> Fields:
       Fields{buf, Array.set(U32, at, n, top), top, n, row, line, start, mode, errs}
     case False{} True{} Fields{buf, at, +top, +count, row, +line, start, mode, errs}:
       +n = U32.inc(count)
-      Fields{buf, Array.set(U32, at, n, top), top, n, n, line, line, after_row(U32.is_eq(want, 0), mode), errs}
+      Fields{buf, Array.set(U32, at, n, top), top, n, n, line, next_start(want, start, line),
+        after_row(U32.is_eq(want, 0), mode), errs}
     case True{} True{} Fields{buf, at, top, +count, +row, line, +start, mode, errs}:
       fail(E.Fewer{(U32.inc(count) - row : U32), want}, start,
         Fields{buf, at, top, count, row, line, start, mode, errs})

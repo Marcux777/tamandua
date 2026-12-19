@@ -78,22 +78,22 @@ def builds(n: Nat, marks: List<&2, U32>) -> List<&1, C.Build>:
     case 1n+p Con{m, t}:
       C.new(m) <> builds(p, t)
 
-def body.named(+want: U32, store: L.Store, marks: List<&2, U32>, n: Names) -> Reader:
+def body.named(start: U32, +want: U32, store: L.Store, marks: List<&2, U32>, n: Names) -> Reader:
   match n:
     case Names{all, True{}}:
       Body{all, want, 0, store, S.new(), builds(U32.to_nat(want), marks), False{}}
     case Names{_, False{}}:
-      Failed{E.Err{0, E.NotUtf8{}}}
+      Failed{E.Err{start, E.NotUtf8{}}}
 
-def body.titled(+want: U32, top: U32, row: U32, line: U32, start: U32, broom: U32, aroom: U32, marks: List<&2, U32>,
+def body.titled(+want: U32, top: U32, row: U32, +line: U32, start: U32, broom: U32, aroom: U32, marks: List<&2, U32>,
   t: Titles) -> Reader:
   match t:
     case Titles{buf, at, strs, True{}}:
       +last = (want - 1 : U32)
-      body.named(want, L.Store{L.rest(L.Fields{buf, at, top, want, row, line, start, L.Begin{}, []}), broom, aroom},
+      body.named(start, want, L.Store{L.rest(L.Fields{buf, at, top, want, row, line, line, L.Begin{}, []}), broom, aroom},
         marks, names.go(U32.to_nat(last), Names{[], True{}}, S.text(last, [], strs)))
     case Titles{_, _, _, False{}}:
-      Failed{E.Err{0, E.SameName{}}}
+      Failed{E.Err{start, E.SameName{}}}
 
 # after a split: an error, the whole header (the split is dead without an error), or not yet
 def heading(marks: List<&2, U32>, s: L.Store) -> Reader:

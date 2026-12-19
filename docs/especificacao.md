@@ -37,10 +37,13 @@ decisão: SQL, planos lazy, otimizador de consultas, datas e processamento maior
 - **C5.** Faltante: campo vazio, `NA`, `N/A`, `NaN`, `nan`, `null`, `NULL`, `None`, com ou sem aspas.
 - **C6.** Número: `-?dígitos[.dígitos][e[+-]dígitos]`, também `5.` e `.5`. Espaço em volta ou zero à
   esquerda sobrando (`007`, `01.5`) faz dele texto.
-- **C7.** Número com até 9 algarismos significativos: é o `F32` mais próximo do decimal quando, escrito como inteiro
-  vezes 10^k, k fica entre -15 e 6. Fora dessa faixa (`1e-20`, `1e25`) o erro é de até 3 ulps nos testes. Algarismos
-  além do nono podem ser descartados, com erro de no máximo 1 ulp. Acima de 3,4e38, infinito.
-- **C8.** A leitura para no primeiro erro, com arquivo, linha e motivo. Nenhuma linha é descartada em silêncio.
+- **C7.** Ler o decimal completo e arredondar uma vez ao `F32` mais próximo, desempatando pelo significando
+  par. Vale também para T4, valores escritos, filtros e preenchimento. Combinar a posição decimal e o expoente
+  antes de limitar a escala. Preservar subnormais. Módulos até `2^-150` dão zero e a partir de
+  `2^128 − 2^103` dão infinito, com o sinal do número. Os dois zeros são iguais para a tabela.
+- **C8.** A leitura para no primeiro erro, com arquivo e motivo. Para dados, informar a linha física a partir de 1.
+  Nome repetido ou inválido indica o início do cabeçalho, inclusive após linhas vazias e em cabeçalhos com
+  quebras internas. Erros do arquivo inteiro, como ausência de cabeçalho, não têm linha.
 - **C9.** Limites: arquivo menor que 4 GiB e menos de 2^31 linhas, bytes de texto distinto e bytes numa linha. Passou
   disso, é erro.
 
@@ -79,13 +82,18 @@ decisão: SQL, planos lazy, otimizador de consultas, datas e processamento maior
 
 ## Faltantes
 
-- **M1.** `fill` troca os faltantes de uma coluna por um valor. Numa coluna `Int`, um valor com decimais torna a coluna
-  `Num` (como em T2), e os inteiros acima de 2^24 arredondam como em T4. Texto numa coluna de número é erro.
-- **M2.** `mean` e `median` ignoram os faltantes e devolvem um valor escrito. Coluna de texto, ou sem nenhum valor, é
-  erro. A mediana de uma quantidade par é a média dos dois centrais. A média é acumulada em `F32` com compensação de
-  erro, e os inteiros entram na soma sem arredondar. Uma soma que não cabe em `F32` não estraga a média. Um infinito
-  na coluna dá resultado infinito; infinitos dos dois sinais são erro.
-- **M3.** O valor sai separado do preenchimento para que a estatística do treino seja usada também no teste.
+- **M1.** `fill` valida o valor mesmo sem faltantes. Se a coluna estiver completa, mantém o tipo e os valores.
+  Se houver faltantes, preenche apenas essas posições. Numa coluna `Int`, um valor com ponto ou expoente exige
+  promoção para `Num` e arredondamento dos presentes conforme T4. Texto numa coluna numérica é erro.
+- **M2.** `mean` e `median` ignoram faltantes e devolvem um valor escrito. Coluna de texto ou sem valores é erro.
+  A média usa a soma exata dos inteiros ou dos valores `F32` lidos, dividida pela contagem dos presentes,
+  com um arredondamento final conforme C7. Infinitos de um único sinal dão média infinita desse sinal.
+  Infinitos dos dois sinais dão erro.
+  A mediana usa os dois centrais quando a quantidade é par. Em `Int`, o resultado é exato, inclusive meias
+  unidades. Em `Num`, arredondar a média dos centrais conforme C7. Só infinitos opostos **nesses dois lugares**
+  tornam a mediana indefinida.
+- **M3.** A estatística do treino pode ser aplicada no teste. Reler o resultado numérico de uma estatística
+  preserva seu valor, inclusive no maior `F32` finito.
 
 ## Categorias
 
@@ -104,10 +112,14 @@ decisão: SQL, planos lazy, otimizador de consultas, datas e processamento maior
 - **A1.** `floats` copia uma coluna de número para um `Array<F32>`: a linha `i` na posição `i`, faltante como NaN.
   `ints` copia uma coluna `Int` para um `Array<U32>` em complemento de dois, faltante como `0x80000000`.
 - **A2.** `matrix` copia as colunas pedidas para um `Array<F32>`, linha após linha: a linha `i`, coluna `j` da lista, na
-  posição `i * n + j`. Coluna de texto é erro, e também passar de 2^31 números.
+  posição `i * n + j`. Recusar colunas de texto e matrizes com mais de `2^31` números. Verificar o limite
+  inclusivo antes da multiplicação.
 - **A3.** `put_floats` e `put_ints` fazem o caminho inverso: trocam a coluna de mesmo nome ou criam uma no fim. O número
   de valores informado tem de ser o de linhas. NaN e `0x80000000` são faltantes.
 - **A4.** Os vetores têm capacidade em potência de dois; as posições além das usadas não significam nada.
+  Usar arrays do Bend com árvore binária perfeita, como os de `Array.new`. Em A3, capacidade menor que a
+  contagem declarada é erro. Uma árvore irregular montada à mão está fora do domínio de `Array` do runtime
+  nativo do Bend 2.0.40, que pode interromper a execução antes de a biblioteca receber o vetor.
 
 ## Gravação de CSV
 
@@ -115,7 +127,7 @@ decisão: SQL, planos lazy, otimizador de consultas, datas e processamento maior
 - **G2.** Ler o que foi gravado devolve os mesmos valores. O tipo também é o mesmo se a coluna ainda tem o que o define
   (T2): uma coluna `Str` em que o filtro só deixou `12` volta `Int`, e o texto `1,5` gravado com vírgula decimal
   volta `Num`. `Num` sai sempre com ponto ou expoente (`892.0`), e
-  infinito sai como `1e39`. Única exceção: os `F32` fora da faixa de C7 podem mudar até 3 ulps.
+  infinitos saem como `1e39` ou `-1e39`. A releitura preserva o valor de cada célula numérica segundo C7.
 - **G3.** Gravar substitui o arquivo. Se a gravação falha no meio, o conteúdo anterior se perdeu e o novo está
   incompleto; o erro avisa.
 
@@ -124,9 +136,9 @@ decisão: SQL, planos lazy, otimizador de consultas, datas e processamento maior
 - `make test`: `tests/csv.bend` (leitura) e `tests/ops.bend` (operações e recusas), caso a caso, com a saída esperada
   nas linhas `#|`.
 - `make compare`: CSVs aleatórios, inclusive maiores que um bloco de leitura, contra uma leitura independente em Python
-  (`tests/compare.py`). Compara tipos, faltantes e cada valor; os `F32` são conferidos com frações exatas. Também
-  confere G2.
+  (`tests/compare.py`). Compara tipos, faltantes e cada valor nas duas leituras. Confere o arredondamento
+  com frações exatas, incluindo vizinhos de pontos médios em todos os expoentes binários finitos.
 - `make compare` também sorteia sequências de operações sobre tabelas pequenas e compara com um modelo em Python
-  escrito a partir desta especificação (`tests/compare_ops.py`): tipos, valores, ordem, e o que tem de ser recusado. A
-  média é comparada com tolerância; o resto, bit a bit.
+  escrito a partir desta especificação (`tests/compare_ops.py`): tipos, valores, ordem, e o que tem de ser recusado.
+  Cada resultado numérico, inclusive a média, é comparado com a referência após arredondamento.
 - `F32` não é provado em Bend: os números são testados, não demonstrados. Ainda não há leis provadas sobre o código.

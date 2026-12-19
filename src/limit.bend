@@ -3,6 +3,7 @@
 # The limit comes from its digits, not from an F32: the F32 nearest to 17.9999999 is 18, and 18 > 17.9999999. What is
 # written here is known to be a number (C6).
 import Base
+import ./num.bend as N
 
 # ---- where the integer part ends ----
 
@@ -25,11 +26,11 @@ def before(s: String, n: U32) -> U32:
 type Exp is Data:
   Exp{neg: Bool, x: U32}
 
-# a limit past 10^1000000 is past every integer all the same
+# A large exponent can cancel a long string of digits on the other side of the point.
 def exp.digits(s: String, x: U32) -> U32:
   match s:
     case SCon{Chr{c}, t}:
-      exp.digits(t, U32.min(((x * 10 : U32) + (c - 48 : U32) : U32), 1000000))
+      exp.digits(t, N.exponent(x, (c - 48 : U32)))
     case SNil{}:
       x
 
@@ -57,7 +58,7 @@ def exp(s: String) -> Exp:
 def places(+n: U32, e: Exp) -> U32:
   match e:
     case Exp{False{}, x}:
-      (n + x : U32)
+      (n + U32.min(x, (4294967295 - n : U32)) : U32)
     case Exp{True{}, x}:
       (n - U32.min(n, x) : U32)
 
