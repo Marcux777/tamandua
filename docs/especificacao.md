@@ -49,6 +49,8 @@ datas e processamento maior que a memória. O 0.1 também não dá acesso às c�
   ou lista vazia é erro.
 - **S2.** `show` imprime uma linha por coluna: nome, tipo, quantos faltantes e os 5 primeiros valores. Texto com mais de
   24 caracteres é cortado, e caractere de controle sai como espaço.
+- **S3.** `drop` tira as colunas pedidas e mantém as outras na ordem. Valem os erros de S1; tirar todas é erro.
+- **S4.** Uma tabela nunca tem duas colunas com o mesmo nome.
 
 ## Gravação de CSV
 
