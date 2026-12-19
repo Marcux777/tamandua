@@ -118,3 +118,17 @@ peça `categories` duas vezes. Textos e condições podem ser reutilizados sem c
 ## Próximos passos
 
 Agrupar e juntar tabelas.
+
+## Problemas e ideias
+
+Abra uma [issue](https://github.com/Marcux777/tamandua/issues), em português ou inglês.
+
+- **Algo deu errado:** mande o menor CSV e o menor programa que mostram o problema, o que saiu e o que você esperava. Se
+  souber, cite a regra da [especificação](docs/especificacao.md), como `C4` ou `F3`.
+- **Falta alguma coisa:** conte o que você quer fazer com os dados, de preferência com um exemplo de entrada e de saída.
+
+Não publique dados pessoais ou sigilosos nos exemplos.
+
+## Licença
+
+[MIT](LICENSE).
