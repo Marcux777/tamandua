@@ -90,6 +90,20 @@ docker compose exec dev make bench
 docker compose exec dev sh -c 'mkdir -p build && bend examples/submission.bend -o build/submission && build/submission'
 ```
 
+### CSV with decimal commas
+
+The [decimal comma example](examples/decimal-comma.bend) reads two fictional
+rows from [a semicolon-delimited CSV](examples/decimal-comma.csv). Run it from
+the repository root with the development container already running:
+
+```sh
+docker compose exec dev sh -c 'mkdir -p build && bend examples/decimal-comma.bend -o build/decimal-comma && build/decimal-comma'
+```
+
+`read_as(';', ',', path)` separates fields on semicolons and treats the comma
+as the decimal separator ([C10](docs/specification.md#reading-csv)). The preview marks
+`preco` as `Num`, with values `7.5` and `12.25`, and `id` as `Int`.
+
 ## Project structure
 
 [`tamandua.bend`](tamandua.bend) exposes the public API. In `src/`, only `file.bend` performs I/O.

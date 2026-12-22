@@ -90,6 +90,20 @@ docker compose exec dev make bench
 docker compose exec dev sh -c 'mkdir -p build && bend examples/submission.bend -o build/submission && build/submission'
 ```
 
+### CSV com vírgula decimal
+
+O [exemplo de vírgula decimal](examples/decimal-comma.bend) lê duas linhas
+fictícias de [um CSV separado por ponto e vírgula](examples/decimal-comma.csv).
+Na raiz do repositório, com o contêiner de desenvolvimento em execução:
+
+```sh
+docker compose exec dev sh -c 'mkdir -p build && bend examples/decimal-comma.bend -o build/decimal-comma && build/decimal-comma'
+```
+
+`read_as(';', ',', path)` separa os campos por ponto e vírgula e usa a vírgula
+como separador decimal ([C10](docs/especificacao.md#leitura-de-csv)). A prévia mostra a
+coluna `preco` como `Num`, com os valores `7.5` e `12.25`, e `id` como `Int`.
+
 ## Organização
 
 `tamandua.bend` é toda a interface pública. Em `src/`, apenas `file.bend` faz entrada e saída. Os demais módulos são puros.
